@@ -8,6 +8,7 @@ import math
 from pygame import Rect
 import threading
 import copy
+import numpy as np
 
 pygame.init()
 
@@ -25,7 +26,8 @@ def bfs(grid, start, end):
                 seen.add((x2, y2))
 
 class pacman:
-    def __init__(self,w=758,h=800):
+    def __init__(self,w=758,h=800,render=True):
+        self.render=render
         self.initialboard=copy.deepcopy(boards)
         self.w=w
         self.h=h
@@ -46,13 +48,13 @@ class pacman:
     def getplayerimages(self):
         player_images = []
         for i in range(1,3):
-            player_images.append(pygame.transform.scale(pygame.image.load(f"pacman-v3/assets/player_images/{i}.png"),(25,23)))
+            player_images.append(pygame.transform.scale(pygame.image.load(f"pacman-v3\\assets\\player_images\\{i}.png"),(25,23)))
         return player_images
     
     def getghostimages(self):
         ghost_images = []
         for i in range(1,7):
-            ghost_images.append(pygame.transform.scale(pygame.image.load(f'pacman-v3/assets/ghost_images/{i}.png'),(25,23)))
+            ghost_images.append(pygame.transform.scale(pygame.image.load(f'pacman-v3\\assets\\ghost_images\\{i}.png'),(25,23)))
         return ghost_images
     
     def reset(self):
@@ -126,34 +128,51 @@ class pacman:
 
 
     def play_step(self,action):
+        self.validmove=False
         self.centerx = math.floor(self.x + .5*(self.w-30)//28)
         self.centery =math.floor(self.y + .5*(self.h-50)//31)
         self.frame_iteration+=1
+        self.changeDirection=False
         self.move(action)
         self.move_ghost()
 
         reward=0
         gameover=False
+        if not self.validmove:
+            reward-=5
+        
         if self.is_collision():
             gameover=True
-            reward=-10
+            reward=-100
             return reward,gameover,self.score
         
         if self.pelletScore(self.centerx,self.centery):
             self.score+=10
+            reward+=10
         
         if self.power:
             if not self.timer:
                 self.power = False
                 self.endPower()
+        
+        if self.danger((self.x,self.y),(self.blinky.x,self.blinky.y)):
+            reward-=5
+        if self.danger((self.x,self.y),(self.pinky.x,self.pinky.y)):
+            reward-=5
+        if self.danger((self.x,self.y),(self.inky.x,self.inky.y)):
+            reward-=5
+        if self.danger((self.x,self.y),(self.clyde.x,self.clyde.y)):
+            reward-=5
 
         if self.powerPellet(self.centerx,self.centery):
             self.score+=50
+            reward+=50
             self.power=True
             self.timer=True
             self.initPower()
-        self._update_ui()
-        dt = self.clock.tick(240)/1000
+        if self.render:
+            self._update_ui()
+            self.clock.tick(240)
         if self.counter<9:
             self.counter+=1
         else:
@@ -290,7 +309,7 @@ class pacman:
 
     def danger(self,pacmanpoint,ghostpoint):
         distance = math.dist(pacmanpoint,ghostpoint)
-        if distance < 75:
+        if distance < 150:
             return True
         else:
             return False
@@ -343,6 +362,9 @@ class pacman:
         if nextDirection != 4:
             if valid_moves[nextDirection] and ((self.y//self.tile_height == (self.y+23)//self.tile_height and nextDirection in [0,1]) or (self.x//self.tile_width == (self.x+24)//self.tile_width and nextDirection in [2,3])):
                 self.direction=nextDirection
+                self.validmove=True
+        if nextDirection==4 and valid_moves[self.direction]:
+            self.validmove=True
         if valid_moves[self.direction]:
             if self.y//self.tile_height == (self.y+23)//self.tile_height:
                 if self.direction == 0:
