@@ -145,14 +145,8 @@ class pacman:
         self.changeDirection=False
         self.move(action)
         self.move_ghost()
-        try:
-            self.blinky.distFromPacman()
-        except TypeError:
-            pygame.draw.circle(self.display, 'red', (self.x + .5*(self.w-30), self.y+ .5*(self.h-50)),2)
-            pygame.display.flip()
-            time.sleep(60)
-        reward=0
         gameover=False
+        reward=0
         '''
         if not self.validmove:
             reward-=5
@@ -422,6 +416,8 @@ class pacman:
             self.pelletx,self.pellety=floodFill(self.board,self.currentTileX,self.currentTileY)
             self.pelletDist = len(bfs(self.board,(self.currentTileX,self.currentTileY),(self.pelletx,self.pellety)))-1
         except IndexError:
+            print(self.currentTileX,self.currentTileY,self.pelletx,self.pellety)
+            print(self.board[self.currentTileY][self.currentTileX],self.board[self.pellety],self.pelletx)
             self.pelletx,self.pellety,self.pelletDist = (-1,-1,-1)
         pacman_state = [self.x, self.y]
         ghost_positions = [
@@ -430,8 +426,9 @@ class pacman:
             self.inky.x, self.inky.y,
             self.clyde.x, self.clyde.y
         ]
+        self.dist = [self.distToGhost(self.blinky),self.distToGhost(self.pinky),self.distToGhost(self.inky),self.distToGhost(self.clyde)]
         pellet_data=[self.pelletx*self.tile_width,self.pellety*self.tile_height,self.pelletDist]
-        state = np.array(pacman_state + ghost_positions+pellet_data,dtype=int)
+        state = np.array(pacman_state + ghost_positions + self.dist+pellet_data,dtype=int)
         return state
 
     def move_ghost(self):
@@ -528,6 +525,10 @@ class pacman:
             self.clyde.y+=self.clyde.speed
         self.clyde=Ghost(self.clyde.x,self.clyde.y,self.clyde.speed,self.clyde.img,self.clyde.dead,self.clyde.id,self.clyde.direction,self.clyde.box,self.clyde.tile_width,self.clyde.tile_height,self.clyde.board,self.clyde.valid_path,self.clyde.w,self.clyde.h,self.clyde.pacmanx,self.clyde.pacmany,self.direction,self.clyde.ghostpower)
         pass
+
+    def distToGhost(self,ghost):
+        return len(bfs(self.board,(self.centerx//self.tile_width,self.centery//self.tile_height),(ghost.centerx//self.tile_width,ghost.centery//self.tile_height)))
+
 
 class Ghost():
     def __init__(self,ghostx,ghosty,speed,img,dead,id,direction,box,tile_width,tile_height,board,valid_path,width,height,pacmanx,pacmany,pacmandirection,power):
@@ -836,9 +837,7 @@ class Ghost():
         return self.direction
 
     def distFromPacman(self):
-        pacmancenterx=self.pacmanx + .5*(self.w-30)//28
-        pacmancentery=self.pacmany+ .5*(self.h-50)//31
-        pacmancenterx//=self.tile_width
-        pacmancentery//=self.tile_height
-        dist=len(bfs(self.board,(int(pacmancenterx),int(pacmancentery)),(self.centerx//self.tile_width,self.centery//self.tile_height)))-1
+        self.pacmancenterx=math.floor(self.pacmanx + .5*(self.w-30)//28)
+        self.pacmancentery=math.floor(self.pacmany+ .5*(self.h-50)//31)
+        dist=len(bfs(self.board,(self.pacmancenterx,self.pacmancentery),(self.centerx//self.tile_width,self.centery//self.tile_height)))-1
         return dist

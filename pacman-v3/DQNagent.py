@@ -7,6 +7,7 @@ import torch.nn.functional as F
 from collections import deque
 from pacmanv6 import pacman
 import numpy as np
+from helper import plot
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -107,8 +108,9 @@ class ReplayBuffer:
 
 
 env = pacman()
-agent = DQNAgent(state_size=13, action_size=5,device=device)  # state_size = PacMan + ghosts + power state
-
+agent = DQNAgent(state_size=17, action_size=5,device=device)  # state_size = PacMan + ghosts + power state
+scores=[]
+avg_scores=[]
 episodes = 1000
 batch_size = 32
 highscore=0
@@ -117,7 +119,7 @@ for e in range(episodes):
         env.render=True
     else:
         env.render=False
-    env.render=True
+    env.render=False
     totalreward=0
     env.reset()
     done = False
@@ -133,6 +135,10 @@ for e in range(episodes):
     if score>highscore:
         highscore=0
         highscore+=score
+    scores.append(score)
+    total=sum(scores)
+    avg_scores.append(total/(e+1))
     agent.q_network.save()
     print(f"Episode {e+1}/{episodes} finished. Score {score} Reward {totalreward} High Score {highscore} Loss {loss} Epsilon {agent.epsilon}")
     agent.epsilon=max(agent.epsilon_min,agent.epsilon*agent.epsilon_decay)
+    plot(scores,avg_scores)
