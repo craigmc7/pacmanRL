@@ -9,10 +9,19 @@ from pygame import Rect
 import threading
 import copy
 import numpy as np
+from floodfill import floodFill
 
 pygame.init()
 
 def bfs(grid, start, end):
+    if start[0]==27:
+        start[0]-=1
+    if start[0]==0:
+        start[0]+=1
+    if start[1]==0:
+        start[1]+=1
+    if start[1]==30:
+        start[1]-=1
     queue = collections.deque([[start]])
     seen = set([start])
     while queue:
@@ -128,6 +137,7 @@ class pacman:
 
 
     def play_step(self,action):
+        self.get_state()
         self.validmove=False
         self.centerx = math.floor(self.x + .5*(self.w-30)//28)
         self.centery =math.floor(self.y + .5*(self.h-50)//31)
@@ -135,12 +145,28 @@ class pacman:
         self.changeDirection=False
         self.move(action)
         self.move_ghost()
-
+        try:
+            self.blinky.distFromPacman()
+        except TypeError:
+            pygame.draw.circle(self.display, 'red', (self.x + .5*(self.w-30), self.y+ .5*(self.h-50)),2)
+            pygame.display.flip()
+            time.sleep(60)
         reward=0
         gameover=False
+        '''
         if not self.validmove:
             reward-=5
-        
+        '''
+        if self.counter==0:
+            if self.pelletDist==3:
+                reward+=1
+            elif self.pelletDist==2:
+                reward+=2
+            elif self.pelletDist==1:
+                reward+=3
+            if self.blinky.tilesFromPacman<6:
+                reward-=2
+
         if self.is_collision():
             gameover=True
             reward=-100
@@ -155,14 +181,14 @@ class pacman:
                 self.power = False
                 self.endPower()
         
-        if self.danger((self.x,self.y),(self.blinky.x,self.blinky.y)):
-            reward-=5
-        if self.danger((self.x,self.y),(self.pinky.x,self.pinky.y)):
-            reward-=5
-        if self.danger((self.x,self.y),(self.inky.x,self.inky.y)):
-            reward-=5
-        if self.danger((self.x,self.y),(self.clyde.x,self.clyde.y)):
-            reward-=5
+#        if self.danger((self.x,self.y),(self.blinky.x,self.blinky.y)):
+#            reward-=5
+#        if self.danger((self.x,self.y),(self.pinky.x,self.pinky.y)):
+#            reward-=5
+#        if self.danger((self.x,self.y),(self.inky.x,self.inky.y)):
+#            reward-=5
+ #       if self.danger((self.x,self.y),(self.clyde.x,self.clyde.y)):
+#            reward-=5
 
         if self.powerPellet(self.centerx,self.centery):
             self.score+=50
@@ -331,7 +357,7 @@ class pacman:
         return turns
 
     def move(self,action):
-        nextDirection=action.index(1)
+        nextDirection=action
         if self.x < 0:
             self.x = self.w-75
         if self.x >self.w-75:
@@ -341,6 +367,12 @@ class pacman:
             if event.type==pygame.QUIT:
                 pygame.quit()
                 quit()
+            if event.type ==pygame.KEYDOWN:
+                if event.key==pygame.K_1:
+                    pygame.draw.circle(self.display, 'red', ((self.pelletx*self.tile_width)+ .5*self.tile_width, self.pellety*self.tile_height + .5*self.tile_height),4)
+                    pygame.display.flip()
+                    print(self.pelletx,self.pellety,self.pelletDist)
+                    time.sleep(1)
             '''if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_RIGHT:
                     nextDirection = 0
@@ -382,6 +414,25 @@ class pacman:
                     self.direction=3
         self.pacmanRect.x=self.x
         self.pacmanRect.y=self.y
+
+    def get_state(self):
+        try:
+            self.currentTileX = self.centerx//self.tile_width
+            self.currentTileY=self.centery//self.tile_height
+            self.pelletx,self.pellety=floodFill(self.board,self.currentTileX,self.currentTileY)
+            self.pelletDist = len(bfs(self.board,(self.currentTileX,self.currentTileY),(self.pelletx,self.pellety)))-1
+        except IndexError:
+            self.pelletx,self.pellety,self.pelletDist = (-1,-1,-1)
+        pacman_state = [self.x, self.y]
+        ghost_positions = [
+            self.blinky.x, self.blinky.y,
+            self.pinky.x, self.pinky.y,
+            self.inky.x, self.inky.y,
+            self.clyde.x, self.clyde.y
+        ]
+        pellet_data=[self.pelletx*self.tile_width,self.pellety*self.tile_height,self.pelletDist]
+        state = np.array(pacman_state + ghost_positions+pellet_data,dtype=int)
+        return state
 
     def move_ghost(self):
         if self.blinky.spawn and self.blinky.dead:
@@ -503,6 +554,7 @@ class Ghost():
         self.rect = Rect(self.x,self.y,self.tile_width,self.tile_height)
         self.turns =self.check_collisions()
         self.ghostpower=power
+        self.tilesFromPacman=0
 
 
     def check_collisions(self):
@@ -782,3 +834,11 @@ class Ghost():
                     if path[1][1] > path[0][1]:
                         self.direction=3
         return self.direction
+
+    def distFromPacman(self):
+        pacmancenterx=self.pacmanx + .5*(self.w-30)//28
+        pacmancentery=self.pacmany+ .5*(self.h-50)//31
+        pacmancenterx//=self.tile_width
+        pacmancentery//=self.tile_height
+        dist=len(bfs(self.board,(int(pacmancenterx),int(pacmancentery)),(self.centerx//self.tile_width,self.centery//self.tile_height)))-1
+        return dist

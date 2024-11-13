@@ -7,6 +7,8 @@ from model import Linear_QNet, QTrainer
 import helper
 import math
 
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
 MAX_MEMORY = 100_000
 BATCH_SIZE = 1000
 LR = 0.001
@@ -18,7 +20,7 @@ class Agent:
         self.epsilon = .99 # randomness
         self.gamma = 0.9 # discount rate
         self.memory = deque(maxlen=MAX_MEMORY) # popleft()
-        self.model = Linear_QNet(13, 256, 5)
+        self.model = Linear_QNet(13, 256, 5,device)
         self.trainer = QTrainer(self.model, lr=LR, gamma=self.gamma)
 
 
@@ -72,56 +74,27 @@ class Agent:
 
     def get_action(self, state):
         # random moves: tradeoff exploration / exploitation
-        if self.n_games==0:
+        if self.n_games==0 and self.n_games<500:
             self.epsilon=95
         else:
-            self.epsilon*=.995
-        if self.epsilon <=20:
-            self.epsilon=20
+            if self.epsilon<=80 and self.epsilon>50:
+                self.epsilon*=.999
+            if self.epsilon<=50:
+                self.epsilon*=.995
+            else:
+                self.epsilon*=.9995
+        self.espilon=max(self.epsilon,5)
 
         final_move = [0,0,0,0,0]
         if random.randint(0, 100) <= self.epsilon:
             move = random.randint(0, 4)
             final_move[move] = 1
         else:
-            state0 = torch.tensor(state, dtype=torch.float)
+            state0 = torch.tensor(state, dtype=torch.float).to(device)
             prediction = self.model(state0)
             move = torch.argmax(prediction).item()
             final_move[move] = 1
         return final_move
-    
-    def get_predictedaction(self,state):
-        predicted_move=[0,0,0,0,0]
-        state0 = torch.tensor(state, dtype=torch.float)
-        prediction = self.model(state0)
-        move = torch.argmax(prediction).item()
-        predicted_move[move] = 1
-        return predicted_move
-    
-    def testing(self,game):
-        total=0
-        done = False
-        highscore=0
-        for _ in range(5):
-            game.reset()
-            while not done:
-                # get old state
-                old_state = self.get_state(game)
-
-                # get move
-                predicted_move = self.get_predictedaction(old_state)
-                reward, done, score = game.play_step(predicted_move)
-                if done:
-                    game.reset()
-                    total+=score
-                    if score > highscore:
-                        highscore=score
-                    break
-        avgscore=total/5
-        print(f"5 Game Test: High Score {highscore} Avg Score {avgscore}")
-
-
-
 
 def train():
     plot_scores = []
@@ -130,8 +103,9 @@ def train():
     totalreward=0
     record = 0
     agent = Agent()
+    agent.model.to(device)
     game = pacman(render=False)
-    while True:
+    while agent.n_games<=10000:
         # get old state
         state_old = agent.get_state(game)
 
@@ -156,6 +130,7 @@ def train():
 
             if score > record:
                 record = score
+            if agent.n_games%100==0:
                 agent.model.save()
 
             print('Game', agent.n_games, 'Score', score, 'Record:', record,'Total Reward',totalreward)
@@ -165,8 +140,6 @@ def train():
             total_score += score
             mean_score = total_score / agent.n_games
             plot_mean_scores.append(mean_score)
-            if agent.n_games % 100 == 0:
-                agent.testing(game)
 
 
 if __name__ == '__main__':
