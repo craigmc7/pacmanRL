@@ -14,14 +14,6 @@ from floodfill import floodFill
 pygame.init()
 
 def bfs(grid, start, end):
-    if start[0]==27:
-        start[0]-=1
-    if start[0]==0:
-        start[0]+=1
-    if start[1]==0:
-        start[1]+=1
-    if start[1]==30:
-        start[1]-=1
     queue = collections.deque([[start]])
     seen = set([start])
     while queue:
@@ -158,8 +150,14 @@ class pacman:
                 reward+=2
             elif self.pelletDist==1:
                 reward+=3
-            if self.blinky.tilesFromPacman<6:
-                reward-=2
+            if self.dist[0]<5:
+                reward-=1
+            if self.dist[1]<5:
+                reward-=1
+            if self.dist[2]<5:
+                reward-=1
+            if self.dist[3]<5:
+                reward-=1
 
         if self.is_collision():
             gameover=True
@@ -361,13 +359,13 @@ class pacman:
             if event.type==pygame.QUIT:
                 pygame.quit()
                 quit()
-            if event.type ==pygame.KEYDOWN:
+            '''if event.type ==pygame.KEYDOWN:
                 if event.key==pygame.K_1:
                     pygame.draw.circle(self.display, 'red', ((self.pelletx*self.tile_width)+ .5*self.tile_width, self.pellety*self.tile_height + .5*self.tile_height),4)
                     pygame.display.flip()
                     print(self.pelletx,self.pellety,self.pelletDist)
                     time.sleep(1)
-            '''if event.type == pygame.KEYDOWN:
+            if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_RIGHT:
                     nextDirection = 0
                 if event.key == pygame.K_LEFT:
@@ -416,8 +414,7 @@ class pacman:
             self.pelletx,self.pellety=floodFill(self.board,self.currentTileX,self.currentTileY)
             self.pelletDist = len(bfs(self.board,(self.currentTileX,self.currentTileY),(self.pelletx,self.pellety)))-1
         except IndexError:
-            print(self.currentTileX,self.currentTileY,self.pelletx,self.pellety)
-            print(self.board[self.currentTileY][self.currentTileX],self.board[self.pellety],self.pelletx)
+            print('error')
             self.pelletx,self.pellety,self.pelletDist = (-1,-1,-1)
         pacman_state = [self.x, self.y]
         ghost_positions = [
@@ -835,9 +832,3 @@ class Ghost():
                     if path[1][1] > path[0][1]:
                         self.direction=3
         return self.direction
-
-    def distFromPacman(self):
-        self.pacmancenterx=math.floor(self.pacmanx + .5*(self.w-30)//28)
-        self.pacmancentery=math.floor(self.pacmany+ .5*(self.h-50)//31)
-        dist=len(bfs(self.board,(self.pacmancenterx,self.pacmancentery),(self.centerx//self.tile_width,self.centery//self.tile_height)))-1
-        return dist

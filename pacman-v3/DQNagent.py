@@ -8,11 +8,12 @@ from collections import deque
 from pacmanv6 import pacman
 import numpy as np
 from helper import plot
+from pacmanNoGhostsTileMovement import pacmanv3
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 class DQNAgent:
-    def __init__(self, state_size, action_size, device, epsilon=1.0, epsilon_min=0.01, epsilon_decay=0.995, learning_rate=0.001, gamma=0.99, batch_size=64, buffer_size=100000):
+    def __init__(self, state_size, action_size, device, epsilon=1.0, epsilon_min=0.01, epsilon_decay=0.995, learning_rate=0.0001, gamma=0.99, batch_size=128, buffer_size=100000):
         self.device=device
         self.state_size = state_size
         self.action_size = action_size
@@ -107,38 +108,33 @@ class ReplayBuffer:
         return len(self.buffer)
 
 
-env = pacman()
-agent = DQNAgent(state_size=17, action_size=5,device=device)  # state_size = PacMan + ghosts + power state
+env = pacmanv3(render=True,training=True,framerate=1)
+agent = DQNAgent(state_size=12, action_size=4,device=device)  # state_size = PacMan + ghosts + power state
 scores=[]
 avg_scores=[]
+losses=[]
+avg_losses=[]
 episodes = 1000
-batch_size = 32
 highscore=0
 for e in range(episodes):
-    if e %50 == 0:
-        env.render=True
-    else:
-        env.render=False
-    env.render=False
+    total=0
     totalreward=0
     env.reset()
     done = False
     while not done:
         state = env.get_state()
         action = agent.act(state)
+        reward, done, score = env.step(action)
         next_state = env.get_state()
-        reward, done, score = env.play_step(action)
         agent.remember(state, action, reward, next_state, done)
         state = next_state
         loss = agent.replay()
         totalreward+=reward
-    if score>highscore:
-        highscore=0
-        highscore+=score
-    scores.append(score)
-    total=sum(scores)
-    avg_scores.append(total/(e+1))
+        total+=score
+    scores.append(total)
+    totalAllEps = sum(scores)
+    avg_scores.append(totalAllEps/(e+1))
     agent.q_network.save()
-    print(f"Episode {e+1}/{episodes} finished. Score {score} Reward {totalreward} High Score {highscore} Loss {loss} Epsilon {agent.epsilon}")
+    print(f"Episode {e+1}/{episodes} finished. Score {total} Reward {totalreward} High Score {highscore} Loss {loss} Epsilon {agent.epsilon}")
     agent.epsilon=max(agent.epsilon_min,agent.epsilon*agent.epsilon_decay)
     plot(scores,avg_scores)
