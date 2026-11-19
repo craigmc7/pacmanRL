@@ -36,6 +36,21 @@ tested (about 100 tests across 4 files).
 | 6 | **Curriculum switches**: ghosts 0-4, single target vs all pellets, power pellets on/off, lives | configs for the four stages: reach target; clear pellets no ghosts; one ghost; full game | todo |
 | 7 | **Baselines then training**: random and simple heuristic agents to calibrate rewards; then masked PPO on stages 1-2 | learning curves rise above the baselines | todo |
 
+## Stage 4 measurements
+`python pacman-v3/bench_throughput.py` (one Windows box, so only compare runs on the same
+machine; random presses on ~1 frame in 10, 30k ticks, reset at game over):
+- `Game.tick()`: about 83k-90k frames/s over 4 runs, roughly 1,400-1,500x real time (60 fps).
+- `Game.reset(seed)`: about 4.4k-5.1k resets/s (dominated by `copy.deepcopy` of the maze).
+- Hotspot: ghost BFS. `bfs` is called in only ~5% of ticks but takes ~43% of tick time
+  (0.135 s of 0.335 s in a 10k-tick profile); the rest is spread thinly (ghost `update`,
+  `refresh`, `check_collisions`). No optimisation is needed at this speed.
+- Caveat: random play dies early (~20 episodes per 30k ticks), so this is not a full-maze
+  average; a long-surviving agent would mix in more pellet/ghost-chase frames.
+- `ghosts.py` uses `time` only for `time.sleep(30)` in Inky's "bfs found no path" error
+  branch (a kept oddity from the original). It does not affect determinism, and speed
+  only if that branch fires, which it did not in these runs. It would freeze a training
+  worker for 30 s, so consider removing it before long RL runs.
+
 ## Risks
 - Stage 2 is the bulk and the riskiest (ghost AI tangled with globals and drawing). Golden
   traces are the guard: refactor in small steps, compare traces after each.
