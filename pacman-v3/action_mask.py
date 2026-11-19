@@ -7,6 +7,9 @@ exactly when the neighbouring tile in direction d is open for Pac-Man. That incl
 and void ('-') are closed, because ghosts.VALID_PATH leaves them out: the same walkability list
 the game itself uses, so the mask can never disagree with movement.step.
 
+The mask describes a decision point (Pac-Man centred). After a truncation at max_frames he may
+be mid-corridor; the episode is over then and the mask is not used.
+
 The mask depends only on his tile, not on his direction. It is never all-False: every open tile
 on this board has at least one open neighbour (a test checks every open tile).
 """

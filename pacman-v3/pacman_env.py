@@ -90,7 +90,8 @@ class PacmanEnv(gym.Env):
 
     def action_masks(self):
         """bool (4,): which actions are legal now. sb3-contrib's MaskablePPO calls this method
-        by this exact name. Valid at every observation, since all of them are decision points."""
+        by this exact name. It describes a DECISION POINT (Pac-Man centred). After a truncation at
+        max_frames he may be mid-corridor, but the episode is over then, so that does not matter."""
         mask = legal_actions(self.game)
         # Safety net: an all-False mask would make masked sampling fail far from the cause.
         assert mask.any(), "action mask has no legal action"
@@ -119,6 +120,14 @@ class PacmanEnv(gym.Env):
 
     def step(self, action):
         game = self.game
+        if game.game_over or game.won:
+            # WHY: Game.tick is frozen after a terminal frame but its flags stay set, so running
+            # the loop again would re-count the death penalty / win bonus and keep adding frames.
+            # A step after termination is a caller bug; answer harmlessly with the frozen state.
+            self._step_frames = 0
+            self._events = []
+            self._reward_events = dict.fromkeys(REWARDS, 0)
+            return self.observe(), 0.0, True, False, self._info()
         player = game.player
         start = (player.x, player.y)     # a decision point (centred), by construction
         events = []

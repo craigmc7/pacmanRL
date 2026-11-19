@@ -289,6 +289,40 @@ class RewardTest(unittest.TestCase):
         self.assertTrue(term)
         self.assertEqual(reward, REWARDS["pellet"] + REWARDS["won"])
 
+    def test_steps_after_game_over_and_win_are_inert(self):
+        for kind in ("over", "won"):
+            env, col, row = self.fresh()
+            g = env.game
+            if kind == "over":
+                g.lives = 1
+                g.ghosts[0].x, g.ghosts[0].y = g.player.x + 1, g.player.y + 1
+            else:
+                for r, line in enumerate(g.level):
+                    for c, t in enumerate(line):
+                        if t in (7, 8):
+                            g.level[r][c] = 0
+                g.level[row][col + 1] = 7
+                g.pellets_left = 1
+            env.step(0)
+            frames = env.frames
+            for _ in range(2):
+                _, reward, term, trunc, info = env.step(0)
+                self.assertEqual(reward, 0.0)
+                self.assertTrue(term)
+                self.assertFalse(trunc)
+                self.assertEqual(info["events"], [])
+                self.assertEqual(env.frames, frames)
+
+    def test_death_frame_that_also_eats_a_pellet_counts_both(self):
+        env, col, row = self.fresh()
+        g = env.game
+        g.level[row][col] = 7                    # the tile under his centre this frame
+        g.pellets_left += 1
+        g.ghosts[0].x, g.ghosts[0].y = g.player.x + 1, g.player.y + 1
+        _, reward, _, _, info = env.step(0)
+        self.assertEqual(info["reward_events"]["pellet"], 1)
+        self.assertEqual(reward, REWARDS["pellet"] + REWARDS["life_lost"])
+
     def test_rewards_override(self):
         env, col, row = self.fresh(rewards={"pellet": 5.0})
         env.game.level[row][col + 1] = 7
