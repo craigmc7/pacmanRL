@@ -9,6 +9,7 @@ import time
 # (this file starts the game loop on import, so nothing here can be).
 from movement import press, step
 from tiles import RIGHT, LEFT, UP, DOWN
+import debug_overlay
 
 pygame.init()
 
@@ -44,6 +45,8 @@ player_y = 552
 # A turn the player has asked for and that will be taken at the next tile
 # centre (None = nothing queued). See movement.py.
 queued_turn = None
+# Debug overlay (debug_overlay.py), toggled with F3. Off by default.
+debug_on = False
 valid_path = [0,7,8,'*']
 
 # arrow key -> direction code (0 right, 1 left, 2 up, 3 down)
@@ -129,10 +132,6 @@ class Ghost:
             screen.blit(ghost_images[4],(self.x,self.y))
         else:
             screen.blit(self.img,(self.x,self.y))
-            pygame.draw.circle(screen,'red',(self.x,self.y),2)
-            pygame.draw.circle(screen,'red',(self.x+tile_width,self.y+tile_height),2)
-            pygame.draw.circle(screen,'red',(self.x+tile_width,self.y),2)
-            pygame.draw.circle(screen,'red',(self.x,self.y+tile_height),2)
         return pygame.rect.Rect((self.centerx - 18, self.centery - 18), (25, 23))
     
     def get_ghost_pos():
@@ -611,8 +610,10 @@ while run:
             if event.key in KEY_TO_DIRECTION:
                 direction, queued_turn = press(player_x, player_y, direction, queued_turn,
                                                KEY_TO_DIRECTION[event.key], level, valid_path)
-            if event.key == pygame.K_a:
-                print("box",blinky.box,pinky.box,inky.box,clyde.box,"dead",blinky.dead,pinky.dead,inky.dead,clyde.dead,"speed",blinky.speed,pinky.speed,inky.speed,clyde.speed,"direction",blinky.direction,pinky.direction,inky.direction,clyde.direction)
+            if event.key == pygame.K_F3:
+                # One toggle per press (KEYDOWN, not polling). F3 is not an
+                # arrow key, so it never reaches press().
+                debug_on = not debug_on
 
     # Move 2 px (glides as before). A queued turn is taken only when he is
     # centred in a tile; if a wall is dead ahead he waits there. See movement.step.
@@ -724,5 +725,7 @@ while run:
         ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
     '''
 
+    if debug_on:
+        debug_overlay.draw(screen, font, player_x, player_y, direction, queued_turn)
     pygame.display.flip()
 pygame.quit()

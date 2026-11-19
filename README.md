@@ -10,7 +10,7 @@ From the repo root (asset paths are relative to it):
     pip install -r pacman-v3/requirements.txt
     python pacman-v3/pacmanGame.py
 
-Arrow keys move Pac-Man. 3 lives.
+Arrow keys move Pac-Man. 3 lives. F3 toggles a debug overlay (off by default).
 
 ## How turning works
 Pac-Man moves in pixels (2 px per frame, so he glides), but turns are decided
@@ -36,6 +36,7 @@ Run from the repo root; no extra packages needed.
 
     python pacman-v3/test_tiles.py
     python pacman-v3/test_movement.py
+    python pacman-v3/test_debug_overlay.py
     python pacman-v3/test_game_play.py
 
 `test_game_play.py` plays the real `pacmanGame.py` headless with scripted key

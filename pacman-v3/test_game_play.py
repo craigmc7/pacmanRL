@@ -29,6 +29,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import pygame  # noqa: E402
+import debug_overlay  # noqa: E402
 
 RIGHT, LEFT, UP, DOWN = 0, 1, 2, 3
 KEY = {RIGHT: pygame.K_RIGHT, LEFT: pygame.K_LEFT, UP: pygame.K_UP, DOWN: pygame.K_DOWN}
@@ -41,17 +42,21 @@ class _Stop(Exception):
     pass
 
 
-def play(frames, presses=None, releases=None, on_frame=None, source_path=None):
+def play(frames, presses=None, releases=None, on_frame=None, source_path=None,
+         raw_keys=None, stats=None):
     """Run pacmanGame.py for `frames` frames. Returns a list of state snapshots.
 
     presses   {k: [direction, ...]}  KEYDOWN events delivered in the frame after trace[k]
     releases  {k: [direction, ...]}  KEYUP events, same timing
     on_frame  callback(k, namespace) run when trace[k] is taken, e.g. to move a ghost
+    raw_keys  {k: [pygame.K_F3, ...]}  KEYDOWN events for any key constant, same timing
+    stats     optional dict; gets stats["overlay_draws"] = number of debug_overlay.draw calls
     source_path  run a different copy of the game (used to compare against the old code)
     """
     source_path = source_path or os.path.join(HERE, "pacmanGame.py")
     presses = presses or {}
     releases = releases or {}
+    raw_keys = raw_keys or {}
     trace = []
     ns = {"__name__": "__main__", "__file__": os.path.join(HERE, "pacmanGame.py")}
     calls = {"n": 0}
@@ -76,11 +81,23 @@ def play(frames, presses=None, releases=None, on_frame=None, source_path=None):
     def fake_event_get(*_):
         k = calls["n"] - 1            # the frame following trace[k]
         events = [pygame.event.Event(pygame.KEYDOWN, key=KEY[d]) for d in presses.get(k, [])]
+        events += [pygame.event.Event(pygame.KEYDOWN, key=key) for key in raw_keys.get(k, [])]
         events += [pygame.event.Event(pygame.KEYUP, key=KEY[d]) for d in releases.get(k, [])]
         return events
 
+    # Count overlay draws. The game calls debug_overlay.draw through the module,
+    # so wrapping the module attribute works; a fresh counter per play() call
+    # and the finally-block restore mean nothing leaks between tests.
+    overlay_draws = {"n": 0}
+    real_draw = debug_overlay.draw
+
+    def counting_draw(*args, **kwargs):
+        overlay_draws["n"] += 1
+        return real_draw(*args, **kwargs)
+
     real_clock, real_get = pygame.time.Clock, pygame.event.get
     pygame.time.Clock, pygame.event.get = (lambda: FakeClock()), fake_event_get
+    debug_overlay.draw = counting_draw
     old_cwd = os.getcwd()
     os.chdir(ROOT)                    # the game loads assets relative to the repo root
     sys.modules.pop("board", None)    # fresh maze: the game eats pellets out of it
@@ -94,6 +111,9 @@ def play(frames, presses=None, releases=None, on_frame=None, source_path=None):
             pass
     finally:
         pygame.time.Clock, pygame.event.get = real_clock, real_get
+        debug_overlay.draw = real_draw
+        if stats is not None:
+            stats["overlay_draws"] = overlay_draws["n"]
         os.chdir(old_cwd)
     return trace
 
@@ -296,6 +316,56 @@ class GamePlay(unittest.TestCase):
         for k in died:                          # every death respawns him centred, facing right, nothing queued
             self.assertEqual((t[k]["x"], t[k]["y"], t[k]["dir"], t[k]["queued"]), (364, 552, RIGHT, None))
         print(f"  [{len(t)} frames played, {len(died)} deaths, final score {t[-1]['score']}]")
+
+
+class DebugOverlayDoesNotAffectPlay(unittest.TestCase):
+    F3 = pygame.K_F3
+
+    def test_overlay_is_off_by_default_and_f3_toggles_it(self):
+        off, on, twice = {}, {}, {}
+        play(30, stats=off)
+        play(30, raw_keys={0: [self.F3]}, stats=on)
+        play(30, raw_keys={0: [self.F3], 10: [self.F3]}, stats=twice)
+        self.assertEqual(off["overlay_draws"], 0)
+        self.assertGreater(on["overlay_draws"], 25)        # drawn on (nearly) every frame
+        self.assertTrue(0 < twice["overlay_draws"] < 15)   # toggled off again at k=10
+
+    def test_f3_changes_nothing_in_a_scripted_run_with_turns(self):
+        presses = {3: [UP], 40: [LEFT], 70: [DOWN], 90: [RIGHT]}
+        releases = {5: [UP], 45: [LEFT], 75: [DOWN]}
+        plain = play(200, presses=presses, releases=releases)
+        with_overlay = play(200, presses=presses, releases=releases, raw_keys={0: [self.F3]})
+        self.assertEqual(plain, with_overlay)
+        self.assertGreater(len({(s["x"], s["y"]) for s in plain}), 50)   # it really moved around
+
+    def test_f3_changes_nothing_in_long_random_play(self):
+        rng = random.Random(7)
+        presses, releases = {}, {}
+        for k in range(6000):
+            if rng.random() < 0.10:
+                presses.setdefault(k, []).append(rng.randrange(4))
+            if rng.random() < 0.08:
+                releases.setdefault(k, []).append(rng.randrange(4))
+        plain = play(6000, presses=presses, releases=releases)
+        stats = {}
+        with_overlay = play(6000, presses=presses, releases=releases,
+                            raw_keys={0: [self.F3]}, stats=stats)
+        self.assertEqual(plain, with_overlay)
+        self.assertGreater(stats["overlay_draws"], 900)   # game over after 3 deaths, ~980 frames
+        self.assertTrue(any(plain[k]["lives"] < plain[k - 1]["lives"] for k in range(1, len(plain))))
+
+    def test_overlay_really_paints_pixels_when_on(self):
+        # Pixel check on the real screen: the true tile (col 14, row 23) is
+        # tinted when the overlay is on, and untouched when it is off.
+        def pixel(raw_keys):
+            seen = {}
+            def grab(k, ns):
+                if k == 5:
+                    seen["p"] = tuple(ns["screen"].get_at((14 * 26 + 2, 23 * 24 + 2)))[:3]
+            play(6, raw_keys=raw_keys, on_frame=grab)
+            return seen["p"]
+        # on_frame at k=5 runs before frame 5 is drawn, so it sees frame 4's pixels
+        self.assertNotEqual(pixel({0: [self.F3]}), pixel({}))
 
 
 if __name__ == "__main__":
