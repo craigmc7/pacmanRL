@@ -51,6 +51,8 @@ python pacman-v3/test_action_mask.py   # legal-action mask for the RL env
 python pacman-v3/test_env_api.py       # Gymnasium check_env, seeding, random-agent smoke test
 python pacman-v3/test_curriculum.py     # stage presets (curriculum.py): obs/env under every GameConfig
 python pacman-v3/test_game_play.py      # plays the REAL game headless with scripted keys (~30 s)
+python pacman-v3/test_baselines.py      # baseline agents + evaluate (stage 7a)
+python pacman-v3/run_baselines.py       # [--episodes N] table of 3 baseline agents x 4 stages (~30 s)
 ```
 `test_game_play.py` fakes the clock and event queue, records per-frame snapshots (player and
 ghosts), and reloads `board` each run (the game mutates its maze). Any new behaviour in
