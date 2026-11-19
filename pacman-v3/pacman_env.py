@@ -1,8 +1,8 @@
 """Gymnasium environment around Game (stage 5 of docs/rl-plan.md). No pygame, no drawing.
 
 SLICE 1 = step/reset plumbing. SLICE 2 = the real observation (features.py).
-SLICE 3 = DECISION-POINT stepping (this file's step()). Rewards and the action mask come later;
-the reward is still 0.
+SLICE 3 = DECISION-POINT stepping (this file's step()). The action mask (action_mask.py) is in. Rewards
+come later; the reward is still 0.
 
 WHY decision points. The owner decided that the agent chooses only when Pac-Man is exactly
 centred in a tile, and never queues a turn or reverses mid-corridor. So one env step is:
@@ -23,6 +23,7 @@ from gymnasium import spaces
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from action_mask import legal_actions  # noqa: E402
 from board import boards  # noqa: E402
 from features import OBS_SIZE, build_observation  # noqa: E402
 from game import Game  # noqa: E402
@@ -37,7 +38,14 @@ def _centred(player):
 class PacmanEnv(gym.Env):
     """One agent step = one move from a tile centre to the next. Actions: 0 right, 1 left,
     2 up, 3 down. info["step_frames"] = frames this step took; info["events"] = list of
-    'life_lost', 'ghost_eaten', 'won', 'game_over' that happened during it."""
+    'life_lost', 'ghost_eaten', 'won', 'game_over' that happened during it.
+
+    ILLEGAL ACTIONS (see action_masks): step() does not crash. The key press is treated exactly
+    as movement.press treats it: a turn into a wall is ignored (the env drops the queue), so
+    Pac-Man simply carries on as if no key was pressed. That means he keeps going in his current
+    direction if that is open, and stays put (a 1-frame step) if it is not. An illegal REVERSE
+    is the exception: press always honours a reversal, so he turns round to face the wall and
+    stands still."""
 
     metadata = {"render_modes": []}
 
@@ -58,6 +66,14 @@ class PacmanEnv(gym.Env):
 
     def observe(self):
         return build_observation(self.game, self._initial_pellets)
+
+    def action_masks(self):
+        """bool (4,): which actions are legal now. sb3-contrib's MaskablePPO calls this method
+        by this exact name. Valid at every observation, since all of them are decision points."""
+        mask = legal_actions(self.game)
+        # Safety net: an all-False mask would make masked sampling fail far from the cause.
+        assert mask.any(), "action mask has no legal action"
+        return mask
 
     def _info(self):
         g = self.game
