@@ -84,6 +84,9 @@ class PacmanEnv(gym.Env):
         self.action_space = spaces.Discrete(4)
         self.observation_space = spaces.Box(-1.0, 1.0, shape=(OBS_SIZE,), dtype=np.float32)
         self._initial_seed = seed
+        # Optional no-argument function called after EVERY game.tick inside step(). watch.py uses
+        # it to draw each frame (step() runs up to 13 ticks, so drawing per step would look jumpy).
+        self.frame_callback = None
 
     def observe(self):
         return build_observation(self.game, self._initial_pellets)
@@ -140,6 +143,8 @@ class PacmanEnv(gym.Env):
             dead_before = [g.dead for g in game.ghosts]
             score_before = game.score
             game.tick((int(action),) if n == 0 else ())
+            if self.frame_callback is not None:
+                self.frame_callback()    # viewer hook (watch.py): once per game frame, no effect on results
             n += 1
             if n == 1:
                 # A turn that was not open was queued by press(); drop it so it cannot fire at
