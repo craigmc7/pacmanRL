@@ -14,15 +14,17 @@ THE RULES  (assume he is currently moving RIGHT)
 -----------------------------------------------
   press RIGHT  (same as now)          queue cleared, keep going
   press LEFT   (reverse)              reverse immediately, queue cleared
-  press UP     (a turn) and it's open  UP is queued (replacing any older queue)
-  press DOWN   (a turn) and it's wall  queue cleared, keep going
+  press UP or DOWN (a turn)           ALWAYS queued, open or not (replacing any
+                                      older queue); he keeps going meanwhile
+                                      (except a press just past a junction,
+                                      which turns at once; see press)
 
-The newest press always wins, so the player can change their mind any time
-until the turn is actually performed. Performing it is `step`'s job (below).
-
-"IS THE TURN OPEN?" is answered against the NEXT DECISION TILE (tiles.py): the
-tile whose centre he reaches next. That is where the turn would actually
-happen, so that is the tile whose neighbour must be free.
+The queue is PERSISTENT: a turn that is not possible yet stays queued, and
+`step` performs it at the first junction where it IS open (it may never be,
+e.g. he runs into a wall; that is fine). Junctions where it is blocked do not
+spend it. The newest press wins, and pressing the way he is going or the
+reverse clears it. There is no timeout, so a stale turn can fire later at an
+unexpected junction. Performing it is `step`'s job (below).
 """
 from tiles import (
     DELTA, DOWN, LEFT, OPPOSITE, RIGHT, UP,
@@ -83,23 +85,17 @@ def press(x, y, direction, queued, key, board, walkable):
             board, walkable, true_tile(x, y), key):
         return key, None
 
-    # Otherwise check it against the tile where it would really happen. If it is open, queue it (replacing
-    # whatever was queued). If not, the player gave up the old plan for one
-    # that is impossible: clear the queue and keep the current direction.
-    tile = next_decision_tile(x, y, direction)
-    if can_turn(board, walkable, tile, key):
-        return direction, key
-    return direction, None
+    # Otherwise queue it, open or not, replacing whatever was queued. `step`
+    # performs it at the first junction where it is open.
+    return direction, key
 
 
 def recheck_held(x, y, direction, queued, held_key, held_tile, board, walkable):
     """Make a HELD key behave like it was pressed again at each new junction.
 
-    `press` judges a key at the moment it goes down. If the player holds Up
-    from far away, no junction is within reach yet, so that press is rejected
-    and holding would seem to do nothing. Instead: while the most recently
-    pressed arrow is still held, every time the next decision tile changes
-    (i.e. a new junction comes into reach) run the press rule once more.
+    With the persistent queue, `press` never rejects a turn (it queues it), so
+    a held key just re-queues the same turn: this re-check is now redundant and
+    is kept only until it is removed in the next commit.
 
     held_key   the arrow still held down, or None
     held_tile  the decision tile we last judged the held key against
@@ -121,8 +117,8 @@ def step(x, y, direction, queued, board, walkable):
     that is tile-aware is WHEN he may change direction: exactly when he is
     centred in a tile (a "decision point"). At a decision point:
 
-      1. If a turn is queued and it is open from this tile, take it.
-         Either way the queue is now spent.
+      1. If a turn is queued and it is open from this tile, take it and clear
+         the queue. If it is not open here, the queue is left as it is.
       2. If the way ahead is a wall he waits here (moved=False).
       3. Otherwise he carries on.
 
@@ -135,7 +131,7 @@ def step(x, y, direction, queued, board, walkable):
         if queued is not None:
             if can_turn(board, walkable, (col, row), queued):
                 direction = queued
-            queued = None
+                queued = None
         if not can_turn(board, walkable, (col, row), direction):
             return x, y, direction, queued, False   # wall ahead: wait here
 

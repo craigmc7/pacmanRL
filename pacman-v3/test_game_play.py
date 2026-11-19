@@ -120,14 +120,13 @@ class GamePlay(unittest.TestCase):
         for k in range(14, 60):                                    # then glides straight up its lane
             self.assertEqual(t[k]["x"], 390)
 
-    def test_pressing_too_early_is_rejected_not_remembered(self):
-        # At k=0 he is centred on column 14 whose top is a wall: UP is invalid
-        # and must NOT linger and fire at the next gap.
-        # (A real tap: the key goes down and comes back up. Left held, it would
-        # now turn at the next gap; see the held-key tests below.)
+    def test_pressing_too_early_is_remembered_and_fires_at_the_first_open_gap(self):
+        # At k=0 he is centred on column 14 whose top is a wall: UP is not
+        # possible yet but stays queued. A real tap: the key comes back up.
         t = play(60, presses={0: [UP]}, releases={1: [UP]})
-        self.assertEqual(t[1]["queued"], None)
-        self.assertEqual({s["y"] for s in t}, {552})                # never left the corridor
+        self.assertEqual(t[1]["queued"], UP)
+        self.assertEqual((t[14]["x"], t[14]["y"], t[14]["dir"]), (390, 550, UP))
+        self.assertEqual(t[14]["queued"], None)
 
     def test_queue_can_be_cancelled_by_pressing_the_current_direction(self):
         t = play(60, presses={3: [UP], 8: [RIGHT]})
@@ -135,12 +134,15 @@ class GamePlay(unittest.TestCase):
         self.assertEqual(t[9]["queued"], None)
         self.assertEqual({s["y"] for s in t}, {552})
 
-    def test_queue_is_cleared_by_a_blocked_press(self):
-        t = play(60, presses={3: [UP], 8: [DOWN]},                 # wall below column 15
+    def test_a_blocked_press_replaces_the_queue(self):
+        t = play(80, presses={3: [UP], 8: [DOWN]},                 # wall below column 15
                  releases={4: [UP], 9: [DOWN]})
         self.assertEqual(t[4]["queued"], UP)
-        self.assertEqual(t[9]["queued"], None)
-        self.assertEqual({s["y"] for s in t}, {552})
+        self.assertEqual(t[9]["queued"], DOWN)
+        self.assertEqual({t[k]["y"] for k in range(0, 40)}, {552})  # sails past column 15
+        self.assertEqual(t[40]["queued"], DOWN)                     # and DOWN is still waiting
+        turn = next(k for k, s in enumerate(t) if s["dir"] == DOWN)
+        self.assertEqual(t[turn]["x"], 18 * 26)                     # for the first open gap
 
     def test_reverse_is_immediate(self):
         t = play(30, presses={3: [UP], 8: [LEFT]})
@@ -166,11 +168,12 @@ class GamePlay(unittest.TestCase):
         turn = next(k for k, s in enumerate(t) if s["dir"] == DOWN)
         self.assertEqual(t[turn]["x"], 18 * 26)                      # ...then turns down at column 18
 
-    def test_letting_go_before_the_gap_comes_into_reach_means_no_turn(self):
-        # DOWN is held, but the first gap below is at column 18, far ahead.
-        # Released at k=20, long before it comes into reach, so nothing happens.
+    def test_letting_go_before_the_gap_comes_into_reach_still_turns(self):
+        # DOWN is queued at k=0 and released at k=20, long before column 18
+        # comes into reach. The queue is persistent: he still turns there.
         t = play(80, presses={0: [DOWN]}, releases={20: [DOWN]})
-        self.assertEqual({s["y"] for s in t}, {552})
+        turn = next(k for k, s in enumerate(t) if s["dir"] == DOWN)
+        self.assertEqual(t[turn]["x"], 18 * 26)
 
     def test_a_slightly_late_tap_still_turns(self):
         # Column 15's centre is reached at k=13. Tap UP 1-3 frames after it
@@ -183,9 +186,14 @@ class GamePlay(unittest.TestCase):
                 self.assertEqual(t[k + 6]["x"], 390)               # eased back onto column 15
                 self.assertLess(t[40]["y"], 552)                   # and is going up the corridor
 
-    def test_a_tap_four_frames_late_misses(self):
-        t = play(60, presses={17: [UP]}, releases={18: [UP]})
-        self.assertEqual({s["y"] for s in t}, {552})
+    def test_a_tap_four_frames_late_misses_this_gap_but_stays_queued(self):
+        # 8 px past column 15 is outside the window: no turn there. UP stays
+        # queued; the next open UP is column 21, where he turns instead.
+        t = play(120, presses={17: [UP]}, releases={18: [UP]})
+        self.assertEqual({t[k]["y"] for k in range(0, 40)}, {552})
+        self.assertEqual(t[30]["queued"], UP)
+        turn = next(k for k, s in enumerate(t) if s["dir"] == UP)
+        self.assertEqual((t[turn]["x"], t[turn]["queued"]), (21 * 26, None))
 
     def test_a_ghost_touching_pacman_still_costs_a_life(self):
         # Collision stayed per-frame in pixels. Park Blinky on top of Pac-Man.

@@ -46,12 +46,13 @@ class RuleTable(unittest.TestCase):
     def test_open_turn_is_queued(self):
         self.assertEqual(self.press(UP), (RIGHT, UP))
 
-    def test_blocked_turn_clears_the_queue(self):
-        # The case from the spec: UP was queued (valid), then DOWN (a wall).
-        self.assertEqual(self.press(DOWN, queued=UP), (RIGHT, None))
+    def test_blocked_turn_replaces_the_queue(self):
+        # UP was queued (valid), then DOWN (a wall here). The queue is
+        # persistent, so the newest press wins even though it is blocked now.
+        self.assertEqual(self.press(DOWN, queued=UP), (RIGHT, DOWN))
 
-    def test_blocked_turn_with_nothing_queued(self):
-        self.assertEqual(self.press(DOWN), (RIGHT, None))
+    def test_blocked_turn_with_nothing_queued_is_still_queued(self):
+        self.assertEqual(self.press(DOWN), (RIGHT, DOWN))
 
 
 class ReplacingTheQueue(unittest.TestCase):
@@ -74,9 +75,9 @@ class ChecksTheRightTile(unittest.TestCase):
 
     def test_turn_blocked_at_the_tile_he_is_centred_on(self):
         # Exactly centred in (14,23), whose upward neighbour is a wall:
-        # pressing UP now is impossible and must not be queued.
+        # pressing UP now is impossible here, but it is queued for later.
         x, y = CENTRE_14
-        self.assertEqual(press(x, y, RIGHT, None, UP, boards, WALKABLE), (RIGHT, None))
+        self.assertEqual(press(x, y, RIGHT, None, UP, boards, WALKABLE), (RIGHT, UP))
 
     def test_same_key_two_pixels_later_is_queued(self):
         # Two pixels on he has passed that centre, so the next one is column 15
@@ -84,11 +85,10 @@ class ChecksTheRightTile(unittest.TestCase):
         x, y = JUST_PAST_14
         self.assertEqual(press(x, y, RIGHT, None, UP, boards, WALKABLE), (RIGHT, UP))
 
-    def test_before_the_centre_the_current_tile_is_what_counts(self):
-        # Still 4 px short of column 14's centre, heading right: the next
-        # centre is column 14 itself (wall above), so UP is not queued.
+    def test_before_the_centre_the_turn_is_queued_even_if_the_next_tile_is_blocked(self):
+        # Still 4 px short of column 14's centre (wall above): queued anyway.
         x, y = CENTRE_14[0] - 4, CENTRE_14[1]
-        self.assertEqual(press(x, y, RIGHT, None, UP, boards, WALKABLE), (RIGHT, None))
+        self.assertEqual(press(x, y, RIGHT, None, UP, boards, WALKABLE), (RIGHT, UP))
 
 
 class OtherDirections(unittest.TestCase):
@@ -140,12 +140,21 @@ class StepBasics(unittest.TestCase):
         self.assertEqual(s.pos, (21 * TILE_W, 552))
         self.assertFalse(s.moved)
 
-    def test_a_blocked_turn_leaves_him_moving(self):
+    def test_a_blocked_turn_is_queued_and_he_keeps_moving(self):
         s = Sim()
-        s.key(UP)                       # centred on (14,23): wall above -> rejected
-        s.tick(60)
-        self.assertEqual(s.d, RIGHT)
-        self.assertEqual(s.y, 552)
+        s.key(UP)                       # centred on (14,23): wall above -> queued, not dropped
+        self.assertEqual(s.q, UP)
+        s.tick(5)
+        self.assertEqual((s.d, s.q, s.y), (RIGHT, UP, 552))
+        self.assertGreater(s.x, 364)
+
+    def test_stopped_at_a_wall_with_an_impossible_queue_he_stays_stopped(self):
+        # (1,1): moving LEFT hits a wall, and UP is a wall too.
+        c = aligned_pixel(1, 1)
+        s = Sim(x=c[0], y=c[1], direction=LEFT)
+        s.key(UP)
+        s.tick(30)
+        self.assertEqual((s.pos, s.d, s.q, s.moved), (c, LEFT, UP, False))
 
 
 class PerformingTurns(unittest.TestCase):
@@ -178,14 +187,49 @@ class PerformingTurns(unittest.TestCase):
         self.assertEqual(s.d, RIGHT)
         self.assertEqual(s.y, 552)      # sailed past the gap
 
-    def test_blocked_press_cancels_a_queued_turn(self):
+    def test_blocked_press_replaces_a_queued_turn(self):
         s = Sim().tick(1)
         s.key(UP)
         s.tick(6)
-        s.key(DOWN)                     # wall below column 15: clears the queue
-        self.assertIsNone(s.q)
-        s.tick(40)
-        self.assertEqual((s.d, s.y), (RIGHT, 552))
+        s.key(DOWN)                     # wall below column 15: still replaces the queue
+        self.assertEqual(s.q, DOWN)
+        s.tick(40)                      # passes column 15 (no turn); DOWN is still waiting
+        self.assertEqual((s.d, s.q, s.y), (RIGHT, DOWN, 552))
+        s.tick(40)                      # first open DOWN is column 18
+        self.assertEqual((s.d, s.x, s.q), (DOWN, 18 * TILE_W, None))
+
+    def test_tap_at_the_very_start_then_released_still_turns_up_at_column_15(self):
+        s = Sim()
+        s.key(UP)                       # blocked at the spawn tile; no key is "held"
+        s.tick(60)
+        self.assertEqual((s.d, s.x, s.q), (UP, 15 * TILE_W, None))
+        self.assertLess(s.y, 552)
+
+    def test_an_invalid_turn_is_not_spent_at_a_blocked_junction(self):
+        s = Sim()
+        s.key(DOWN)                     # column 15 has no opening below
+        s.tick(13)                      # exactly on column 15's centre
+        self.assertEqual((s.x, s.d, s.q), (15 * TILE_W, RIGHT, DOWN))
+        s.tick(13 * 3)                  # on past 16, 17 to 18 (the first open DOWN)
+        self.assertEqual((s.x, s.d, s.q), (18 * TILE_W, RIGHT, DOWN))
+        s.tick(1)
+        self.assertEqual((s.d, s.q), (DOWN, None))
+
+    def test_a_newer_blocked_press_replaces_an_open_one(self):
+        s = Sim().tick(1)
+        s.key(UP)                       # open at column 15
+        s.key(DOWN)                     # blocked there, but newer
+        s.tick(20)
+        self.assertEqual((s.d, s.y, s.q), (RIGHT, 552, DOWN))
+
+    def test_same_direction_and_reverse_still_clear_a_persistent_queue(self):
+        s = Sim()
+        s.key(UP)
+        s.key(RIGHT)
+        self.assertEqual((s.d, s.q), (RIGHT, None))
+        s.key(UP)
+        s.key(LEFT)
+        self.assertEqual((s.d, s.q), (LEFT, None))
 
     def test_reverse_while_a_turn_is_queued_takes_effect_immediately(self):
         s = Sim().tick(1)
@@ -244,12 +288,16 @@ class LatePressForgiveness(unittest.TestCase):
 
     def test_rejected_beyond_the_window(self):
         s = self.late_up(8)
-        self.assertEqual((s.d, s.q), (RIGHT, None))                  # next junction has no gap above
+        self.assertEqual((s.d, s.q), (RIGHT, UP))                    # too late: queued for a later junction
 
     def test_not_taken_if_the_passed_tile_has_no_opening(self):
         s = Sim(x=390 + 2, y=552, direction=RIGHT)
         s.key(DOWN)                                                    # wall below column 15
-        self.assertEqual((s.d, s.q), (RIGHT, None))
+        self.assertEqual((s.d, s.q), (RIGHT, DOWN))                  # queued, not turned
+
+    def test_forgiveness_beats_an_existing_queue(self):
+        # 2 px past column 15's centre (x=390) with DOWN queued: UP turns at once.
+        self.assertEqual(press(392, 552, RIGHT, DOWN, UP, boards, WALKABLE), (UP, None))
 
     def test_works_when_travelling_vertically_too(self):
         # Heading DOWN column 6, 4 px past the centre of the crossroads (6,5).
@@ -265,7 +313,7 @@ class LatePressForgiveness(unittest.TestCase):
         movement.CORNER_TOLERANCE = 0
         try:
             s = self.late_up(2)
-            self.assertEqual((s.d, s.q), (RIGHT, None))
+            self.assertEqual((s.d, s.q), (RIGHT, UP))                # no forgiveness: just queued
         finally:
             movement.CORNER_TOLERANCE = old
 
@@ -308,10 +356,11 @@ class HeldKeys(unittest.TestCase):
         self.assertEqual(s.d, DOWN)
         self.assertEqual(s.x, 18 * TILE_W)
 
-    def test_releasing_the_key_stops_it_turning(self):
+    def test_releasing_the_key_does_not_cancel_the_queued_turn(self):
+        # The press queued UP; the queue is persistent, so letting go changes nothing.
         s = self.run_held(UP, 40, release_at=0)
-        self.assertEqual(s.d, RIGHT)
-        self.assertEqual(s.y, 552)
+        self.assertEqual(s.d, UP)
+        self.assertEqual(s.x, 15 * TILE_W)
 
     def test_holding_the_current_direction_changes_nothing(self):
         s = self.run_held(RIGHT, 40)

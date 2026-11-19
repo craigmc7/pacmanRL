@@ -20,11 +20,13 @@ every 13 frames sideways and every 12 vertically.
 - Pressing an arrow:
   - the way you are going: clears any queued turn
   - the opposite way: reverses immediately
-  - a turn that is open at the next junction: queued (newest press wins)
-  - a turn that is blocked: clears the queue
-- A queued turn is performed when he reaches the tile centre.
-- Holding an arrow re-checks it at each new junction, so holding Up turns at
-  the first opening.
+  - a turn (left or right of his direction): always queued, open or not
+    (newest press wins)
+- The queue is persistent: he keeps going straight, and the queued turn is
+  performed at the first junction where it is open. Junctions where it is
+  blocked do not use it up, so you can queue a turn from far away. It may
+  never happen (he can hit a wall first), and there is no timeout, so an old
+  queued turn can fire later at an unexpected junction.
 - A turn pressed up to 6 px (3 frames) after a junction is still accepted
   (`CORNER_TOLERANCE` in `movement.py`; 0 switches it off).
 - Collision with ghosts is still the per-frame pixel overlap check.
