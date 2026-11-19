@@ -135,10 +135,10 @@ class ObservationTest(unittest.TestCase):
                                  g.score, g.lives, g.power, g.powertimer, g.rng.getstate()))
 
     def test_range_and_one_hots_over_random_run(self):
-        env = PacmanEnv(frame_skip=4, seed=3)
+        env = PacmanEnv(seed=3)
         env.reset(seed=3)
         rng = random.Random(3)
-        for _ in range(1000):             # 4000 game frames
+        for _ in range(1000):
             o, _, term, trunc, _ = env.step(rng.randrange(4))
             self.assertEqual(o.shape, (60,))
             self.assertEqual(o.dtype, np.float32)
@@ -153,19 +153,13 @@ class ObservationTest(unittest.TestCase):
             if term or trunc:
                 env.reset()
 
-    def test_same_state_same_observation_for_any_frame_skip(self):
-        # The observation reads only the game state, so an env at frame_skip 1 driven to the
-        # same state frame by frame (press on the first frame, then 3 idle) must match.
-        env4 = PacmanEnv(frame_skip=4)
-        env1 = PacmanEnv(frame_skip=1)
-        env4.reset(seed=11)
-        env1.reset(seed=11)
+    def test_env_observation_is_built_from_game_state_only(self):
+        # The observation reads only the game state, however the env stepped to it.
+        env = PacmanEnv()
+        env.reset(seed=11)
         for action in (1, 2, 0, 3, 0, 1, 2, 2) * 5:
-            o4, *_ = env4.step(action)
-            env1.game.tick((action,))
-            for _ in range(3):
-                env1.game.tick(())
-            np.testing.assert_array_equal(o4, env1.observe())
+            o, *_ = env.step(action)
+            np.testing.assert_array_equal(o, build_observation(env.game, env._initial_pellets))
 
 
 if __name__ == "__main__":

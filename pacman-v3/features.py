@@ -2,7 +2,7 @@
 
 `build_observation(game, initial_pellets)` turns the Game's state into 60 floats in [-1, 1].
 It only READS the game (nothing is mutated) and depends only on the game state, never on
-the env's frame_skip, so the agent sees the same numbers for the same situation.
+how the env steps, so the agent sees the same numbers for the same situation.
 
 Layout (60 floats):
     2  Pac-Man's tile: col/27, row/30

@@ -1,7 +1,17 @@
 """Gymnasium environment around Game (stage 5 of docs/rl-plan.md). No pygame, no drawing.
 
-SLICE 1 = step/reset plumbing and frame skipping. SLICE 2 = the real observation (features.py).
-The reward is still 0; rewards and the action mask come later.
+SLICE 1 = step/reset plumbing. SLICE 2 = the real observation (features.py).
+SLICE 3 = DECISION-POINT stepping (this file's step()). Rewards and the action mask come later;
+the reward is still 0.
+
+WHY decision points. The owner decided that the agent chooses only when Pac-Man is exactly
+centred in a tile, and never queues a turn or reverses mid-corridor. So one env step is:
+press the action ONCE on the first frame (at a tile centre a turn is taken at once), then tick
+with no presses until he is centred in a tile again. Along an open corridor that is 13 frames
+sideways (tiles are 26 px wide) or 12 vertically (24 px), at 2 px/frame. A step ends EARLY on
+an event (life lost, ghost eaten, game over, win) so the agent sees it at once, and a safety cap
+(max_step_frames) means a step can never loop forever. The earlier frame-skip idea (a fixed
+number of frames per step) is dropped: it could land mid-corridor and miss turn windows.
 """
 import os
 import sys
@@ -15,21 +25,31 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from board import boards  # noqa: E402
 from features import OBS_SIZE, build_observation  # noqa: E402
 from game import Game  # noqa: E402
+from tiles import aligned_pixel, true_tile  # noqa: E402
+
+
+def _centred(player):
+    """True if Pac-Man is exactly centred in the tile that holds his centre."""
+    return (player.x, player.y) == aligned_pixel(*true_tile(player.x, player.y))
 
 
 class PacmanEnv(gym.Env):
-    """One agent step = `frame_skip` game frames. Actions: 0 right, 1 left, 2 up, 3 down."""
+    """One agent step = one move from a tile centre to the next. Actions: 0 right, 1 left,
+    2 up, 3 down. info["step_frames"] = frames this step took; info["events"] = list of
+    'life_lost', 'ghost_eaten', 'won', 'game_over' that happened during it."""
 
     metadata = {"render_modes": []}
 
-    def __init__(self, frame_skip=4, max_frames=7200, seed=None):
+    def __init__(self, max_frames=7200, max_step_frames=60, seed=None):
         super().__init__()
-        if frame_skip < 1:
-            raise ValueError("frame_skip must be >= 1")
-        self.frame_skip = frame_skip
+        if max_step_frames < 1:
+            raise ValueError("max_step_frames must be >= 1")
         self.max_frames = max_frames     # truncation limit, counted in GAME frames
+        self.max_step_frames = max_step_frames   # safety cap on one step
         self.game = Game(boards)         # Game deep-copies the board: boards is never touched
         self.frames = 0
+        self._step_frames = 0
+        self._events = []
         self._initial_pellets = self.game.pellets_left   # denominator of the pellets-left feature
         self.action_space = spaces.Discrete(4)
         self.observation_space = spaces.Box(-1.0, 1.0, shape=(OBS_SIZE,), dtype=np.float32)
@@ -41,7 +61,8 @@ class PacmanEnv(gym.Env):
     def _info(self):
         g = self.game
         return {"frames": self.frames, "score": g.score, "lives": g.lives,
-                "pellets_left": g.pellets_left}
+                "pellets_left": g.pellets_left, "step_frames": self._step_frames,
+                "events": list(self._events)}
 
     def reset(self, seed=None, options=None):
         if seed is None and self._initial_seed is not None and self._np_random is None:
@@ -50,20 +71,48 @@ class PacmanEnv(gym.Env):
         # Ghosts use Game's own random stream, so draw its seed from Gymnasium's generator:
         # reset(seed=s) then fixes the whole run, and later unseeded resets stay reproducible.
         game_seed = int(self.np_random.integers(0, 2**31 - 1))
-        self.game.reset(game_seed)
+        self.game.reset(game_seed)       # Pac-Man starts centred: already at a decision point
         self.frames = 0
+        self._step_frames = 0
+        self._events = []
         self._initial_pellets = self.game.pellets_left
         return self.observe(), self._info()
 
     def step(self, action):
         game = self.game
-        for i in range(self.frame_skip):
+        player = game.player
+        start = (player.x, player.y)     # a decision point (centred), by construction
+        events = []
+        n = 0
+        while True:
             # The key press happens on the FIRST frame only (a key press is an event, not a
             # held key); the other frames just keep moving.
-            game.tick((int(action),) if i == 0 else ())
-            self.frames += 1
-            if game.game_over or game.won:
-                break                    # the final state is frozen: stop counting frames
+            dead_before = [g.dead for g in game.ghosts]
+            game.tick((int(action),) if n == 0 else ())
+            n += 1
+            if n == 1:
+                # A turn that was not open was queued by press(); drop it so it cannot fire at
+                # a later centre: the agent decides at every centre and never queues.
+                player.queued_turn = None
+            if game.died:
+                events.append("life_lost")
+            if any(g.dead and not was for g, was in zip(game.ghosts, dead_before)):
+                events.append("ghost_eaten")
+            if game.won:
+                events.append("won")
+            if game.game_over:
+                events.append("game_over")
+            if events:
+                break                    # an event ends the step; the final state is frozen
+            if (player.x, player.y) == start and n == 1:
+                break                    # a wall blocked him: he never moves, so decide again
+            if _centred(player) and (player.x, player.y) != start:
+                break                    # reached the next tile centre
+            if n >= self.max_step_frames or self.frames + n >= self.max_frames:
+                break                    # safety cap / episode time limit
+        self.frames += n
+        self._step_frames = n
+        self._events = events
         terminated = game.game_over or game.won
         truncated = self.frames >= self.max_frames and not terminated
         return self.observe(), 0.0, terminated, truncated, self._info()
