@@ -1,0 +1,34 @@
+"""The four curriculum stages of docs/rl-plan.md (stage 6), ready to use.
+
+WHY: each stage is the same game with a few things switched off (see config.py). Training
+starts at 'reach_target' and moves on once the agent is good enough.
+
+PLACEHOLDERS: the max_frames values and the env's REWARDS are first guesses. Stage 7 of the plan
+calibrates them; change them here and in pacman_env.REWARDS, not in the callers.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from config import GameConfig  # noqa: E402
+from pacman_env import PacmanEnv  # noqa: E402
+
+# name -> (GameConfig, suggested max_frames). Dicts keep insertion order: easiest first.
+STAGES = {
+    "reach_target":  (GameConfig(num_ghosts=0, lives=1, power_pellets=False, pellets="single"), 1500),
+    "clear_pellets": (GameConfig(num_ghosts=0, lives=1, power_pellets=False, pellets="all"), 7200),
+    "one_ghost":     (GameConfig(num_ghosts=1, lives=3, power_pellets=True, pellets="all"), 7200),
+    "full_game":     (GameConfig(num_ghosts=4, lives=3, power_pellets=True, pellets="all"), 7200),
+}
+
+
+def make_env(stage_name, **overrides):
+    """PacmanEnv for a stage. Keyword overrides (max_frames, seed, rewards, ...) win over the
+    stage's suggestions."""
+    if stage_name not in STAGES:
+        raise ValueError(f"unknown stage {stage_name!r}; choose from {list(STAGES)}")
+    config, max_frames = STAGES[stage_name]
+    kwargs = {"max_frames": max_frames, "config": config}
+    kwargs.update(overrides)
+    return PacmanEnv(**kwargs)

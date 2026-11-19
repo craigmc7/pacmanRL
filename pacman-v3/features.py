@@ -10,8 +10,9 @@ Layout (60 floats):
     2  offset from his tile's centre: how far through the tile he is, in [-1, 1]
     4  open flags: can he walk into the neighbouring tile in each direction?
     5  nearest pellet: first step of a shortest path (one-hot, 4) + distance/30 (1)
-   40  four ghosts x 10: dx, dy, direction one-hot (4), state one-hot (4)
-    1  power remaining, 1 pellets left (fraction), 1 lives/3
+   40  four ghost slots x 10: dx, dy, direction one-hot (4), state one-hot (4);
+       slots of absent ghosts (config.num_ghosts < 4) are all zeros
+    1  power remaining, 1 pellets left (fraction), 1 lives/starting lives
 
 The queued turn is deliberately NOT a feature: the agent must not learn to queue turns.
 """
@@ -107,8 +108,12 @@ def build_observation(game, initial_pellets):
         obs.append((ghost.y + 11 - cy) / DY_SCALE)
         obs += _one_hot(ghost.direction)
         obs += _ghost_state(game, ghost)
+    # WHY zeros: curriculum stages have fewer than 4 ghosts. The vector keeps its 60 floats, and
+    # a missing ghost is all zeros. Its state one-hot is then all zero, which no real ghost
+    # produces (a real one always has exactly one 1), so the network can tell "absent" apart.
+    obs += [0.0] * 10 * (4 - len(game.ghosts))
     obs.append((POWER_TICKS - game.powertimer) / POWER_TICKS if game.power else 0.0)
     obs.append(game.pellets_left / initial_pellets if initial_pellets else 0.0)
-    obs.append(game.lives / 3.0)
+    obs.append(game.lives / game.config.lives)   # the 3 of the default game
     # Clip is a safety net (ghost wrap-around, odd states): the Box space promises [-1, 1].
     return np.clip(np.asarray(obs, dtype=np.float32), -1.0, 1.0)

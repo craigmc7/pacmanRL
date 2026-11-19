@@ -63,7 +63,7 @@ class PacmanEnv(gym.Env):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, max_frames=7200, max_step_frames=60, seed=None, rewards=None):
+    def __init__(self, max_frames=7200, max_step_frames=60, seed=None, rewards=None, config=None):
         super().__init__()
         if max_step_frames < 1:
             raise ValueError("max_step_frames must be >= 1")
@@ -75,7 +75,7 @@ class PacmanEnv(gym.Env):
             self.rewards.update(rewards)
         self.max_frames = max_frames     # truncation limit, counted in GAME frames
         self.max_step_frames = max_step_frames   # safety cap on one step
-        self.game = Game(boards)         # Game deep-copies the board: boards is never touched
+        self.game = Game(boards, config=config)   # Game deep-copies the board: boards is never touched
         self.frames = 0
         self._step_frames = 0
         self._events = []
@@ -101,7 +101,8 @@ class PacmanEnv(gym.Env):
         g = self.game
         return {"frames": self.frames, "score": g.score, "lives": g.lives,
                 "pellets_left": g.pellets_left, "step_frames": self._step_frames,
-                "events": list(self._events), "reward_events": dict(self._reward_events)}
+                "events": list(self._events), "reward_events": dict(self._reward_events),
+                "target": g.target}   # (col, row) of the single target, None in "all" mode
 
     def reset(self, seed=None, options=None):
         if seed is None and self._initial_seed is not None and self._np_random is None:
