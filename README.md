@@ -12,9 +12,38 @@ From the repo root (asset paths are relative to it):
 
 Arrow keys move Pac-Man. 3 lives.
 
+## How turning works
+Pac-Man moves in pixels (2 px per frame, so he glides), but turns are decided
+on the tile grid. Tiles are 26x24 px, so he lands exactly on a tile centre
+every 13 frames sideways and every 12 vertically.
+
+- Pressing an arrow:
+  - the way you are going: clears any queued turn
+  - the opposite way: reverses immediately
+  - a turn that is open at the next junction: queued (newest press wins)
+  - a turn that is blocked: clears the queue
+- A queued turn is performed when he reaches the tile centre.
+- Holding an arrow re-checks it at each new junction, so holding Up turns at
+  the first opening.
+- A turn pressed up to 6 px (3 frames) after a junction is still accepted
+  (`CORNER_TOLERANCE` in `movement.py`; 0 switches it off).
+- Collision with ghosts is still the per-frame pixel overlap check.
+
+## Tests
+Run from the repo root; no extra packages needed.
+
+    python pacman-v3/test_tiles.py
+    python pacman-v3/test_movement.py
+    python pacman-v3/test_game_play.py
+
+`test_game_play.py` plays the real `pacmanGame.py` headless with scripted key
+presses (no window).
+
 ## Files
 - `pacman-v3/pacmanGame.py` — the whole game: a single procedural script
   (module-level state, a `Ghost` class, one big `while run:` loop).
+- `pacman-v3/tiles.py` / `movement.py` — tile helpers and the turning rules
+  (pure functions, unit-tested).
 - `pacman-v3/board.py` — the maze as a 31x28 grid of tile codes
   (0 empty, 1/2 horizontal/vertical wall, 3-6 curves, 7 pellet,
   8 power pellet, 9 ghost gate, '-' void). `noPellets` is a variant that
