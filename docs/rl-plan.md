@@ -30,7 +30,7 @@ tested (about 100 tests across 4 files).
 |---|---|---|---|
 | 1 | **Golden traces**: record seeded full-game runs (ghosts, deaths, power pellets) as a reference | the same inputs reproduce the same trace; test added | **done** (63ac606; `test_golden_trace.py`, 2 scenarios, ~1.5 s; gap: no scenario reaches a ghost revive) |
 | 2 | **Split logic from drawing, extract state**: ghosts become plain data + logic with drawing moved out; player state object; `lifeLost()` tuple becomes a reset method; loop body becomes `tick()`; `pacmanGame.py` becomes a thin pygame front-end | golden traces unchanged, game plays the same, all tests pass | **done** (6a977a3 revive scenario, c2f7726 ghosts.py, d6e0e73 Player + persistent ghosts + one collision loop, 8253283 `game.py` `Game.tick()` + thin front-end; golden unchanged; 8 suites green) |
-| 3 | **Episode rules**: `reset(seed)`, per-instance `random.Random`, deep-copied maze, game over as a terminal state, win when all pellets eaten | tests for reset determinism, game over, win | todo |
+| 3 | **Episode rules**: `reset(seed)`, per-instance `random.Random`, deep-copied maze, game over as a terminal state, win when all pellets eaten | tests for reset determinism, game over, win | **done** (aa2d19c per-instance `Game.rng` + seed, 076873b own maze copy + `Game.reset(seed)`, 4cf5f6b game over terminal on the fatal frame, da194ac win terminal state; golden unchanged; test_game 25, test_game_play 32) |
 | 4 | **Headless and fast**: no window/fonts/images for logic, no 60 fps limit; measure frames/second before setting any target | logic runs with no display; throughput measured and recorded | todo |
 | 5 | **`PacmanEnv` (Gymnasium)**: decision-point step, `Discrete(4)` + `action_masks()`, feature-vector observation, event rewards (pellet, power pellet, ghost eaten, death, win; NO distance shaping), terminated vs truncated (time limit), `info` | Gymnasium `check_env` passes; same seed gives identical runs; random-agent smoke test | todo |
 | 6 | **Curriculum switches**: ghosts 0-4, single target vs all pellets, power pellets on/off, lives | configs for the four stages: reach target; clear pellets no ghosts; one ghost; full game | todo |
@@ -40,7 +40,7 @@ tested (about 100 tests across 4 files).
 - Stage 2 is the bulk and the riskiest (ghost AI tangled with globals and drawing). Golden
   traces are the guard: refactor in small steps, compare traces after each.
 - Never-eaten ghosts can end up 1 px off the tile grid after a power pellet (ghost speed 1
-  during power flips y parity). Fix in stage 2 or 3, before training depends on ghost behaviour.
+  during power flips y parity). Fix in stage 2 or 3, before training depends on ghost behaviour. **Deferred past stage 3** (not fixed; owner to decide when).
 - `Ghost.centerx/centery` are set only in `__init__` and go stale within a frame.
 - The first attempt's failures to avoid: state features and rewards timed differently from the
   action, a target network that never updated, exploration that collapsed, truncation treated
