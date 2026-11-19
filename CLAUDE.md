@@ -47,6 +47,8 @@ python pacman-v3/test_movement.py
 python pacman-v3/test_debug_overlay.py
 python pacman-v3/test_ghosts.py         # also test_player.py, test_game.py (Game.tick, no pygame)
 python pacman-v3/test_golden_trace.py   # seeded full-game runs vs golden/traces.json (~2 s)
+python pacman-v3/test_action_mask.py   # legal-action mask for the RL env
+python pacman-v3/test_env_api.py       # Gymnasium check_env, seeding, random-agent smoke test
 python pacman-v3/test_game_play.py      # plays the REAL game headless with scripted keys (~30 s)
 ```
 `test_game_play.py` fakes the clock and event queue, records per-frame snapshots (player and
