@@ -34,7 +34,7 @@ tested (about 100 tests across 4 files).
 | 4 | **Headless and fast**: no window/fonts/images for logic, no 60 fps limit; measure frames/second before setting any target | logic runs with no display; throughput measured and recorded | **done** (7302de5 `bench_throughput.py` + numbers: tick ~85k fps, reset ~4.7k/s, see "Stage 4 measurements"; 8102602 `test_headless.py`; no game code changed; ghost `time.sleep(30)` in Inky error branch flagged for owner) |
 | 5 | **`PacmanEnv` (Gymnasium)**: decision-point stepping (owner re-confirmed on 2026-11-19: the agent decides only at tile centres, no queued turns, no mid-corridor reversal; the earlier frame-skip idea was dropped), `Discrete(4)` + `action_masks()`, 60-float feature observation, event rewards (pellet, power pellet, ghost eaten, death, win; NO distance shaping), terminated vs truncated (time limit), `info` | Gymnasium `check_env` passes; same seed gives identical runs; random-agent smoke test | **done** (69ab4f7 skeleton, 1d5eb2c observation `features.py`, 5693aa7+bd94ed8 decision-point stepping, 711f255 step guard, fdda542 mask `action_mask.py`, c5e93f3 rewards, aab87eb inert steps after terminal, e22e41e `test_env_api.py`; golden unchanged; ~5k env steps/s with random legal actions; see "Stage 5 notes") |
 | 6 | **Curriculum switches**: ghosts 0-4, single target vs all pellets, power pellets on/off, lives | configs for the four stages: reach target; clear pellets no ghosts; one ghost; full game | **done** (3e4e43f `GameConfig` + game switches, ec37123 observation/env for any config + `curriculum.py` presets, b90e1dd review fixes; golden unchanged; see "Stage 6 notes") |
-| 7 | **Baselines then training**: random and simple heuristic agents to calibrate rewards; then masked PPO on stages 1-2 | learning curves rise above the baselines | todo |
+| 7 | **Baselines then training**: random and simple heuristic agents to calibrate rewards; then masked PPO on stages 1-2 | learning curves rise above the baselines | **in progress**: baselines done (d4b8949 `baselines.py`, 55a5871 `run_baselines.py`; see "Stage 7 baselines"); masked PPO training not started |
 
 ## Stage 4 measurements
 `python pacman-v3/bench_throughput.py` (one Windows box, so only compare runs on the same
@@ -63,6 +63,19 @@ machine; random presses on ~1 frame in 10, 30k ticks, reset at game over):
 - Ghosts 0-4 come in id order (blinky, pinky, inky, clyde); absent ghosts are all-zero slots in the observation. `power_pellets=False` turns them into normal pellets. `pellets="single"` leaves one target pellet (seeded, reachable, not on the start tile; eating it wins), and removes all power pellets.
 - Presets in `curriculum.py` (`STAGES`, `make_env(name)`): `reach_target` (0 ghosts, 1 life, no power, single), `clear_pellets` (0 ghosts, 1 life, no power, all), `one_ghost` (1 ghost, 3 lives, power), `full_game` (4 ghosts, 3 lives, power). Their `max_frames` and the `REWARDS` are placeholders for stage 7.
 - A scripted agent following the observation's nearest-pellet direction wins `reach_target` on 10 of 10 seeds.
+
+## Stage 7 baselines
+`python pacman-v3/run_baselines.py` (100 episodes, seeds 0-99; agents use the same observation and mask as a learner). Return mean (win rate), frames per episode:
+| stage | random legal | greedy_pellet | greedy_flee |
+|---|---|---|---|
+| reach_target | 1.7 (0.08 win), 1444 fr, 92% hit the 1500 limit | 21 (1.00), 241 fr, p95 418 | same |
+| clear_pellets | 60 (0.00), eats 24% of pellets, hits 7200 limit | 264 (1.00), 4104 fr every time | same |
+| one_ghost | 3 (0.00), always dies | 249 (0.80) | 271 (1.00), p95 4524 fr |
+| full_game | -8 (0.00), always dies, 1273 fr | 217 (0.40) | 269 (0.90), p95 5423 fr |
+- Greedy agents prove the observation holds what is needed to play well: a trained agent has to beat 264-271 on one_ghost/full_game to be better than a few lines of hand-written rules.
+- Reward scale: a clean clear returns about +264 (244 pellet points, +20 win); a death is only -10 and all three lives lost is about -30. Death is cheap next to the pellet sum, and returns this large want normalising (reward scaling or VecNormalize) for PPO.
+- `max_frames`: reach_target 1500 is 3.6x the greedy p95 (fine). clear_pellets 7200 is 1.75x (fine). full_game 7200 is only 1.3x the greedy_flee p95 of 5423: raise it (e.g. 10000) before judging a learner there.
+- Decisions pending for the training slice: reward scaling, death penalty size, `max_frames` for the ghost stages.
 
 ## Risks
 - Stage 2 is the bulk and the riskiest (ghost AI tangled with globals and drawing). Golden
