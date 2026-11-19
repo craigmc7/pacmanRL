@@ -33,7 +33,7 @@ tested (about 100 tests across 4 files).
 | 3 | **Episode rules**: `reset(seed)`, per-instance `random.Random`, deep-copied maze, game over as a terminal state, win when all pellets eaten | tests for reset determinism, game over, win | **done** (aa2d19c per-instance `Game.rng` + seed, 076873b own maze copy + `Game.reset(seed)`, 4cf5f6b game over terminal on the fatal frame, da194ac win terminal state; golden unchanged; test_game 25, test_game_play 32) |
 | 4 | **Headless and fast**: no window/fonts/images for logic, no 60 fps limit; measure frames/second before setting any target | logic runs with no display; throughput measured and recorded | **done** (7302de5 `bench_throughput.py` + numbers: tick ~85k fps, reset ~4.7k/s, see "Stage 4 measurements"; 8102602 `test_headless.py`; no game code changed; ghost `time.sleep(30)` in Inky error branch flagged for owner) |
 | 5 | **`PacmanEnv` (Gymnasium)**: decision-point stepping (owner re-confirmed on 2026-11-19: the agent decides only at tile centres, no queued turns, no mid-corridor reversal; the earlier frame-skip idea was dropped), `Discrete(4)` + `action_masks()`, 60-float feature observation, event rewards (pellet, power pellet, ghost eaten, death, win; NO distance shaping), terminated vs truncated (time limit), `info` | Gymnasium `check_env` passes; same seed gives identical runs; random-agent smoke test | **done** (69ab4f7 skeleton, 1d5eb2c observation `features.py`, 5693aa7+bd94ed8 decision-point stepping, 711f255 step guard, fdda542 mask `action_mask.py`, c5e93f3 rewards, aab87eb inert steps after terminal, e22e41e `test_env_api.py`; golden unchanged; ~5k env steps/s with random legal actions; see "Stage 5 notes") |
-| 6 | **Curriculum switches**: ghosts 0-4, single target vs all pellets, power pellets on/off, lives | configs for the four stages: reach target; clear pellets no ghosts; one ghost; full game | todo |
+| 6 | **Curriculum switches**: ghosts 0-4, single target vs all pellets, power pellets on/off, lives | configs for the four stages: reach target; clear pellets no ghosts; one ghost; full game | **done** (3e4e43f `GameConfig` + game switches, ec37123 observation/env for any config + `curriculum.py` presets, b90e1dd review fixes; golden unchanged; see "Stage 6 notes") |
 | 7 | **Baselines then training**: random and simple heuristic agents to calibrate rewards; then masked PPO on stages 1-2 | learning curves rise above the baselines | todo |
 
 ## Stage 4 measurements
@@ -57,6 +57,12 @@ machine; random presses on ~1 frame in 10, 30k ticks, reset at game over):
 - Observation: 60 floats in [-1, 1] (tile, direction, tile offset, open flags, nearest-pellet direction and distance, four ghosts, power left, pellets left, lives). Rewards: pellet +1, power pellet +2, ghost +4, life lost -10, win +20 (`REWARDS`, to be calibrated in stage 7).
 - Gamma and `max_frames` are per decision step now (steps vary from ~1 to 13 frames); retune in stage 7.
 - Known quirks: `check_env` is run with `skip_render_check=True` (no render modes). Steps after a terminal state are inert (reward 0).
+
+## Stage 6 notes
+- `GameConfig(num_ghosts, lives, power_pellets, pellets)` (`config.py`); defaults equal the normal game. `Game(board, seed, config)`; `PacmanEnv(config=...)`.
+- Ghosts 0-4 come in id order (blinky, pinky, inky, clyde); absent ghosts are all-zero slots in the observation. `power_pellets=False` turns them into normal pellets. `pellets="single"` leaves one target pellet (seeded, reachable, not on the start tile; eating it wins), and removes all power pellets.
+- Presets in `curriculum.py` (`STAGES`, `make_env(name)`): `reach_target` (0 ghosts, 1 life, no power, single), `clear_pellets` (0 ghosts, 1 life, no power, all), `one_ghost` (1 ghost, 3 lives, power), `full_game` (4 ghosts, 3 lives, power). Their `max_frames` and the `REWARDS` are placeholders for stage 7.
+- A scripted agent following the observation's nearest-pellet direction wins `reach_target` on 10 of 10 seeds.
 
 ## Risks
 - Stage 2 is the bulk and the riskiest (ghost AI tangled with globals and drawing). Golden
