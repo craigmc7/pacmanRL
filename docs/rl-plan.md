@@ -1,0 +1,52 @@
+# Plan: making the game usable for reinforcement learning
+
+Approved by the owner on 2026-11-19, including the four decisions below. Work happens on
+branch `rl-env` (from `game-only`), in small, tested commits. Update the status column as
+stages land.
+
+## Starting point
+`pacman-v3/pacmanGame.py` is ~740 lines of procedural code: ~20 top-level variables, a
+`Ghost` class that draws itself inside its constructor, `lifeLost()` returning a 26-value
+tuple, and a loop that ends the program on game over (`pygame.quit()`). Ghost AI uses the
+global `random` (seedable). The win condition is commented out; `initBoard = boards.copy()` is
+a shallow copy so the maze cannot be restored. `tiles.py` / `movement.py` are clean and
+tested (about 100 tests across 4 files).
+
+## Decisions (approved)
+1. **Interface:** decision-point control. The agent chooses a direction only when Pac-Man is
+   centred in a tile; invalid directions are masked (`tiles.can_turn`). One env step runs
+   frames until the next decision point or an event (death, ghost eaten, win).
+   The human-input queue/forgiveness stays a human convenience, not part of the agent API.
+2. **First observation:** a compact feature vector (player tile and direction, valid-move
+   mask, nearest-pellet direction/distance, ghost relative positions/directions/states, power
+   timer). A multi-channel grid comes later.
+3. **Learner:** Gymnasium + Stable-Baselines3 (masked-action PPO from sb3-contrib). The first
+   attempt hand-rolled its learner and failed. New dependencies need the owner's OK when added.
+4. **Process:** lean mode (see `~/.claude/orchestration.md`): developer agent for the stage 2
+   and 5 code, reviewer only on logic stages, short reports, fresh session per stage group.
+
+## Stages
+| # | Stage | Done when | Status |
+|---|---|---|---|
+| 1 | **Golden traces**: record seeded full-game runs (ghosts, deaths, power pellets) as a reference | the same inputs reproduce the same trace; test added | todo |
+| 2 | **Split logic from drawing, extract state**: ghosts become plain data + logic with drawing moved out; player state object; `lifeLost()` tuple becomes a reset method; loop body becomes `tick()`; `pacmanGame.py` becomes a thin pygame front-end | golden traces unchanged, game plays the same, all tests pass | todo |
+| 3 | **Episode rules**: `reset(seed)`, per-instance `random.Random`, deep-copied maze, game over as a terminal state, win when all pellets eaten | tests for reset determinism, game over, win | todo |
+| 4 | **Headless and fast**: no window/fonts/images for logic, no 60 fps limit; measure frames/second before setting any target | logic runs with no display; throughput measured and recorded | todo |
+| 5 | **`PacmanEnv` (Gymnasium)**: decision-point step, `Discrete(4)` + `action_masks()`, feature-vector observation, event rewards (pellet, power pellet, ghost eaten, death, win; NO distance shaping), terminated vs truncated (time limit), `info` | Gymnasium `check_env` passes; same seed gives identical runs; random-agent smoke test | todo |
+| 6 | **Curriculum switches**: ghosts 0-4, single target vs all pellets, power pellets on/off, lives | configs for the four stages: reach target; clear pellets no ghosts; one ghost; full game | todo |
+| 7 | **Baselines then training**: random and simple heuristic agents to calibrate rewards; then masked PPO on stages 1-2 | learning curves rise above the baselines | todo |
+
+## Risks
+- Stage 2 is the bulk and the riskiest (ghost AI tangled with globals and drawing). Golden
+  traces are the guard: refactor in small steps, compare traces after each.
+- Never-eaten ghosts can end up 1 px off the tile grid after a power pellet (ghost speed 1
+  during power flips y parity). Fix in stage 2 or 3, before training depends on ghost behaviour.
+- `Ghost.centerx/centery` are set only in `__init__` and go stale within a frame.
+- The first attempt's failures to avoid: state features and rewards timed differently from the
+  action, a target network that never updated, exploration that collapsed, truncation treated
+  as termination.
+- Cost: each stage is several agent runs. Check usage before starting a big run.
+
+## Not in scope yet
+Grid/CNN observation, reward shaping beyond events, multi-level play, the side tunnel (it is
+unreachable on this board).
