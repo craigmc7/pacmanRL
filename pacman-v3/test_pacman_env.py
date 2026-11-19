@@ -1,4 +1,4 @@
-"""Tests for pacman_env.py (slice 1: skeleton). No pygame, no window."""
+"""Tests for pacman_env.py (slices 1-2). No pygame, no window."""
 import os
 import sys
 import unittest
@@ -27,7 +27,7 @@ class PacmanEnvTest(unittest.TestCase):
     def test_spaces_and_reset(self):
         env = PacmanEnv()
         obs, info = env.reset(seed=0)
-        self.assertEqual(obs.shape, (64,))
+        self.assertEqual(obs.shape, (60,))
         self.assertEqual(obs.dtype, np.float32)
         self.assertTrue(env.observation_space.contains(obs))
         self.assertEqual(env.action_space.n, 4)

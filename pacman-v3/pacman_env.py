@@ -1,7 +1,7 @@
 """Gymnasium environment around Game (stage 5 of docs/rl-plan.md). No pygame, no drawing.
 
-SLICE 1 = skeleton only: the step/reset plumbing and frame skipping. The observation is a
-placeholder and the reward is 0; the real features, rewards and action mask come later.
+SLICE 1 = step/reset plumbing and frame skipping. SLICE 2 = the real observation (features.py).
+The reward is still 0; rewards and the action mask come later.
 """
 import os
 import sys
@@ -13,9 +13,8 @@ from gymnasium import spaces
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from board import boards  # noqa: E402
+from features import OBS_SIZE, build_observation  # noqa: E402
 from game import Game  # noqa: E402
-
-OBS_SIZE = 64
 
 
 class PacmanEnv(gym.Env):
@@ -31,13 +30,13 @@ class PacmanEnv(gym.Env):
         self.max_frames = max_frames     # truncation limit, counted in GAME frames
         self.game = Game(boards)         # Game deep-copies the board: boards is never touched
         self.frames = 0
+        self._initial_pellets = self.game.pellets_left   # denominator of the pellets-left feature
         self.action_space = spaces.Discrete(4)
         self.observation_space = spaces.Box(-1.0, 1.0, shape=(OBS_SIZE,), dtype=np.float32)
         self._initial_seed = seed
 
     def observe(self):
-        # PLACEHOLDER: real features arrive in slice 2. Zeros keep the shape/dtype contract.
-        return np.zeros(OBS_SIZE, dtype=np.float32)
+        return build_observation(self.game, self._initial_pellets)
 
     def _info(self):
         g = self.game
@@ -53,6 +52,7 @@ class PacmanEnv(gym.Env):
         game_seed = int(self.np_random.integers(0, 2**31 - 1))
         self.game.reset(game_seed)
         self.frames = 0
+        self._initial_pellets = self.game.pellets_left
         return self.observe(), self._info()
 
     def step(self, action):
