@@ -26,7 +26,16 @@ from tiles import RIGHT, LEFT, UP, DOWN, TILE_W, TILE_H, CENTER_DX, CENTER_DY
 
 OBS_SIZE = 60
 MAX_DIST = 30                      # nearest-pellet distances are capped here (then /30)
-POWER_TICKS = 950                  # the game's power duration in frames (game.tick)
+# Named slots of the 60-float vector (see the layout above), so agents need no magic numbers.
+OBS_DIR = slice(2, 6)              # Pac-Man's direction, one-hot
+OBS_OPEN = slice(8, 12)            # open flags, indexed by direction
+OBS_PELLET_DIR = slice(12, 16)     # first step towards the nearest pellet, one-hot (zeros: none)
+OBS_PELLET_DIST = 16
+OBS_GHOST0 = 17                    # ghost i starts at OBS_GHOST0 + i * GHOST_SLOT
+GHOST_SLOT = 10
+G_DX, G_DY = 0, 1                  # offsets inside a ghost slot (scaled by DX_SCALE, DY_SCALE)
+G_STATE_NORMAL = 9                 # slot offset of the "normal" flag (6 eaten, 7 cage, 8 frightened)
+POWER_TICKS = 950                 # the game's power duration in frames (game.tick)
 # Largest possible ghost-to-Pac-Man gap in pixels; used to scale dx, dy into about [-1, 1].
 DX_SCALE, DY_SCALE = 728.0, 744.0
 
