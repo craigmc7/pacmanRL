@@ -29,9 +29,13 @@ WRAP_X = SCREEN_W - 75
 # Direction codes: 0 right, 1 left, 2 up, 3 down.
 
 
-def make_ghosts(board):
-    """The four ghosts at their spawns, in id order: blinky, pinky, inky, clyde."""
-    return [Ghost(x, y, 2, False, id, direction, False, board)
+def make_ghosts(board, rng=None):
+    """The four ghosts at their spawns, in id order: blinky, pinky, inky, clyde.
+
+    All four share the one `rng` (a random.Random), as they used to share the global stream.
+    """
+    rng = rng if rng is not None else random.Random()
+    return [Ghost(x, y, 2, False, id, direction, False, board, rng)
             for id, (x, y, direction) in enumerate(SPAWNS)]
 
 
@@ -68,8 +72,9 @@ class Ghost:
     ghost always sees the same maze object the game is mutating.
     """
 
-    def __init__(self, ghostx, ghosty, speed, dead, id, direction, box, board):
+    def __init__(self, ghostx, ghosty, speed, dead, id, direction, box, board, rng=None):
         self.board = board
+        self.rng = rng if rng is not None else random.Random()
         self.x = ghostx
         self.y = ghosty
         self.speed = speed
@@ -142,7 +147,7 @@ class Ghost:
         """Wandering: when exactly on a tile, pick a random open direction (never a U-turn).
 
         Used by every ghost whenever it can keep going the way it faces. The
-        `random.sample` call must stay exactly as it is: the golden traces
+        `rng.sample` call must stay exactly as it is: the golden traces
         depend on the sequence of random numbers it consumes.
         """
         if self.y//TILE_H == (self.y+23)//TILE_H and self.x//TILE_W == (self.x+24)//TILE_W:
@@ -159,7 +164,7 @@ class Ghost:
             if self.direction == 3:
                 if 2 in valid_directions:
                     valid_directions.remove(2)
-            randDirection = random.sample(valid_directions, 1)
+            randDirection = self.rng.sample(valid_directions, 1)
             self.direction = randDirection[0]
 
     def move_blinky(self, center_x, center_y):

@@ -10,6 +10,8 @@ This is a straight move of the old loop body: the ORDER of steps inside tick() m
 ghosts share one random number stream, Pinky reads Pac-Man's direction before this frame's
 key presses, ...) and the golden traces (test_golden_trace.py) prove it did not change.
 """
+import random
+
 import movement
 from tiles import TILE_W, TILE_H, SCREEN_W
 from ghosts import VALID_PATH, make_ghosts, overlaps
@@ -20,10 +22,13 @@ class Game:
     """`board` is the maze (board[row][col]). It is passed in and MUTATED (pellets are eaten
     out of it), as the old script did; stage 3 will make each Game work on its own copy."""
 
-    def __init__(self, board):
+    def __init__(self, board, seed=None):
         self.level = board
         self.player = Player()
-        self.ghosts = make_ghosts(board)
+        # One private random stream for all ghosts: same seed, same game, whatever else uses
+        # the global `random`. seed=None gives a different game every time.
+        self.rng = random.Random(seed)
+        self.ghosts = make_ghosts(board, self.rng)
         self.score = 0
         self.lives = 3
         self.power = False

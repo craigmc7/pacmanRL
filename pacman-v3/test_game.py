@@ -15,8 +15,49 @@ import player as player_module  # noqa: E402
 
 def new_game():
     # The game eats pellets out of the maze it is given, so every test gets its own copy.
-    random.seed(0)
-    return Game(copy.deepcopy(boards))
+    return Game(copy.deepcopy(boards), seed=0)
+
+
+def ghost_positions(g):
+    return [(gh.x, gh.y, gh.direction) for gh in g.ghosts]
+
+
+class Seeding(unittest.TestCase):
+    """Each Game owns its random stream (Game.rng), so a seed fixes the whole run."""
+
+    def run_ticks(self, g, n):
+        out = []
+        for _ in range(n):
+            g.tick([])
+            out.append(ghost_positions(g))
+        return out
+
+    def new(self, seed):
+        return Game(copy.deepcopy(boards), seed=seed)
+
+    def test_same_seed_same_ghost_positions(self):
+        self.assertEqual(self.run_ticks(self.new(5), 600), self.run_ticks(self.new(5), 600))
+
+    def test_different_seeds_differ(self):
+        self.assertNotEqual(self.run_ticks(self.new(1), 600), self.run_ticks(self.new(2), 600))
+
+    def test_interleaved_games_with_same_seed_stay_identical(self):
+        a, b = self.new(3), self.new(3)
+        for _ in range(600):
+            a.tick([])
+            b.tick([])
+            self.assertEqual(ghost_positions(a), ghost_positions(b))
+
+    def test_global_random_does_not_affect_the_run(self):
+        expected = self.run_ticks(self.new(4), 600)
+        g = self.new(4)
+        out = []
+        for _ in range(600):
+            random.random()
+            random.seed(99)
+            g.tick([])
+            out.append(ghost_positions(g))
+        self.assertEqual(out, expected)
 
 
 class GameTick(unittest.TestCase):

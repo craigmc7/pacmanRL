@@ -30,6 +30,7 @@ sys.path.insert(0, HERE)
 
 import pygame  # noqa: E402
 import debug_overlay  # noqa: E402
+import game as game_module  # noqa: E402
 
 RIGHT, LEFT, UP, DOWN = 0, 1, 2, 3
 KEY = {RIGHT: pygame.K_RIGHT, LEFT: pygame.K_LEFT, UP: pygame.K_UP, DOWN: pygame.K_DOWN}
@@ -105,7 +106,11 @@ def play(frames, presses=None, releases=None, on_frame=None, source_path=None,
     old_cwd = os.getcwd()
     os.chdir(ROOT)                    # the game loads assets relative to the repo root
     sys.modules.pop("board", None)    # fresh maze: the game eats pellets out of it
-    random.seed(0)
+    # The ghosts' random stream belongs to the Game now (Game.rng), and pacmanGame.py builds
+    # Game(boards) unseeded. Force seed 0 for the run; Random(0) gives the same numbers the
+    # old global random.seed(0) did, so the golden traces stay valid.
+    real_init = game_module.Game.__init__
+    game_module.Game.__init__ = lambda self, board, seed=None: real_init(self, board, seed=0)
     try:
         with open(source_path, encoding="utf-8") as f:
             source = f.read()
@@ -114,6 +119,7 @@ def play(frames, presses=None, releases=None, on_frame=None, source_path=None,
         except _Stop:
             pass
     finally:
+        game_module.Game.__init__ = real_init
         pygame.time.Clock, pygame.event.get = real_clock, real_get
         debug_overlay.draw = real_draw
         if stats is not None:
