@@ -46,6 +46,13 @@ SCENARIOS = {
         "frames": 480,
         "presses": {0: [UP], 24: [RIGHT], 135: [DOWN], 236: [UP], 250: [LEFT], 300: [DOWN]},
     },
+    # Same route, played longer: Blinky (eaten ~frame 333) returns to the cage, revives
+    # (~frame 483: dead off, box on, dangerous again) and walks out; 200+ frames after.
+    # Covers the revive code (dead_move), which the shorter scenario ends before reaching.
+    "ghost_eaten_and_revives": {
+        "frames": 700,
+        "presses": {0: [UP], 24: [RIGHT], 135: [DOWN], 236: [UP], 250: [LEFT], 300: [DOWN]},
+    },
 }
 
 
@@ -133,6 +140,16 @@ class GoldenTrace(unittest.TestCase):
                                                     for g in GHOSTS)]
         self.assertTrue(eaten, "no ghost was eaten")
         self.assertGreater(eaten[0], power.index(1), "ghost eaten before the power pellet")
+
+    def test_a_eaten_ghost_returns_to_the_cage_and_revives(self):
+        r = self.runs["ghost_eaten_and_revives"]
+        dead, box, lives = col(r, "blinky_dead"), col(r, "blinky_box"), col(r, "lives")
+        eaten = dead.index(1)
+        revived = dead.index(0, eaten)
+        self.assertEqual(set(lives), {3}, "died in the revive scenario")
+        self.assertEqual(box[revived], 1, "revived ghost is not marked dangerous (box)")
+        self.assertGreater(len(r) - revived, 150, "too few frames after the revive")
+        self.assertEqual(sum(dead[revived:]), 0, "ghost eaten again after reviving")
 
     def test_first_difference_names_frame_and_field(self):
         a = [[0] * len(FIELDS) for _ in range(3)]
