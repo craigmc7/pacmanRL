@@ -28,7 +28,7 @@ unexpected junction. Performing it is `step`'s job (below).
 """
 from tiles import (
     DELTA, DOWN, LEFT, OPPOSITE, RIGHT, UP,
-    aligned_pixel, can_turn, next_decision_tile, true_tile,
+    aligned_pixel, can_turn, true_tile,
 )
 
 SPEED = 2   # pixels per frame. Divides both tile sizes (26 and 24) evenly, so
@@ -88,26 +88,6 @@ def press(x, y, direction, queued, key, board, walkable):
     # Otherwise queue it, open or not, replacing whatever was queued. `step`
     # performs it at the first junction where it is open.
     return direction, key
-
-
-def recheck_held(x, y, direction, queued, held_key, held_tile, board, walkable):
-    """Make a HELD key behave like it was pressed again at each new junction.
-
-    With the persistent queue, `press` never rejects a turn (it queues it), so
-    a held key just re-queues the same turn: this re-check is now redundant and
-    is kept only until it is removed in the next commit.
-
-    held_key   the arrow still held down, or None
-    held_tile  the decision tile we last judged the held key against
-    Returns (direction, queued, held_tile).
-    """
-    if held_key is None:
-        return direction, queued, held_tile
-    tile = next_decision_tile(x, y, direction)
-    if tile == held_tile:
-        return direction, queued, held_tile        # nothing new to judge
-    direction, queued = press(x, y, direction, queued, held_key, board, walkable)
-    return direction, queued, tile
 
 
 def step(x, y, direction, queued, board, walkable):

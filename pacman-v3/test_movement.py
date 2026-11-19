@@ -9,7 +9,7 @@ from tiles import RIGHT, LEFT, UP, DOWN, aligned_pixel
 import random
 
 from tiles import TILE_W, TILE_H, true_tile, is_open
-from movement import press, step, recheck_held, CORNER_TOLERANCE
+from movement import press, step, CORNER_TOLERANCE
 
 WALKABLE = [0, 7, 8, '*']
 
@@ -317,54 +317,12 @@ class LatePressForgiveness(unittest.TestCase):
         finally:
             movement.CORNER_TOLERANCE = old
 
-    def test_held_key_catches_the_junction_just_passed(self):
-        # Hold UP; the first gap is column 15. Even if the key only goes down
-        # 4 px after its centre it still turns.
+    def test_a_press_4px_past_the_junction_turns_at_once(self):
+        # The first gap is column 15. A single UP press 4 px after its centre
+        # still turns.
         s = Sim(x=390 + 4, y=552, direction=RIGHT)
         s.key(UP)
         self.assertEqual(s.d, UP)
-
-
-class HeldKeys(unittest.TestCase):
-    """Holding an arrow should turn at the first junction that opens up."""
-
-    def run_held(self, key, frames, release_at=None):
-        s = Sim()
-        held, held_tile = key, None
-        # key goes down on frame 0
-        s.key(key)
-        from tiles import next_decision_tile
-        held_tile = next_decision_tile(s.x, s.y, s.d)
-        for f in range(frames):
-            if release_at is not None and f == release_at:
-                held = None
-            s.d, s.q, held_tile = recheck_held(
-                s.x, s.y, s.d, s.q, held, held_tile, boards, WALKABLE)
-            s.tick()
-        return s
-
-    def test_holding_up_from_far_away_turns_at_the_first_gap(self):
-        # Pressed while centred on column 14 (wall above), so the press itself
-        # is rejected. Holding still gets him up column 15.
-        s = self.run_held(UP, 40)
-        self.assertEqual(s.d, UP)
-        self.assertEqual(s.x, 15 * TILE_W)
-
-    def test_holding_down_waits_for_the_first_open_gap_further_on(self):
-        # Walls below until column 18; he must carry on past 15..17 and turn there.
-        s = self.run_held(DOWN, 80)
-        self.assertEqual(s.d, DOWN)
-        self.assertEqual(s.x, 18 * TILE_W)
-
-    def test_releasing_the_key_does_not_cancel_the_queued_turn(self):
-        # The press queued UP; the queue is persistent, so letting go changes nothing.
-        s = self.run_held(UP, 40, release_at=0)
-        self.assertEqual(s.d, UP)
-        self.assertEqual(s.x, 15 * TILE_W)
-
-    def test_holding_the_current_direction_changes_nothing(self):
-        s = self.run_held(RIGHT, 40)
-        self.assertEqual((s.d, s.y), (RIGHT, 552))
 
 
 class StressTest(unittest.TestCase):
@@ -390,31 +348,6 @@ class StressTest(unittest.TestCase):
             self.assertEqual(s.x % 2, 0)
             self.assertEqual(s.y % 2, 0)
             self.assertIn(s.q, (None, RIGHT, LEFT, UP, DOWN))
-
-    def test_random_play_with_held_keys_never_breaks_the_rules(self):
-        # Same invariants, but keys now go down AND up at random and held keys
-        # are re-checked every frame, together with the late-turn forgiveness.
-        from tiles import next_decision_tile
-        rng = random.Random(99)
-        s = Sim()
-        held, held_tile = None, None
-        for frame in range(60000):
-            r = rng.random()
-            if r < 0.08:
-                held = rng.randrange(4)
-                s.key(held)
-                held_tile = next_decision_tile(s.x, s.y, s.d)
-            elif r < 0.14:
-                held = None
-            s.d, s.q, held_tile = recheck_held(
-                s.x, s.y, s.d, s.q, held, held_tile, boards, WALKABLE)
-            s.tick()
-            col, row = true_tile(s.x, s.y)
-            ax, ay = aligned_pixel(col, row)
-            self.assertTrue(is_open(boards, WALKABLE, (col, row)), f"frame {frame}: in a wall at {s.pos}")
-            self.assertTrue(abs(s.x - ax) <= CORNER_TOLERANCE or abs(s.y - ay) <= CORNER_TOLERANCE,
-                            f"frame {frame}: off the lane at {s.pos}")
-            self.assertEqual((s.x % 2, s.y % 2), (0, 0))
 
 
 if __name__ == "__main__":

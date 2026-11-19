@@ -158,7 +158,7 @@ class GamePlay(unittest.TestCase):
 
     def test_holding_up_from_the_start_turns_at_the_first_gap(self):
         # UP goes down at k=0 where it is blocked, and stays held. At the next
-        # junction (column 15) the held key is judged again and the turn happens.
+        # junction (column 15) the persistent queue (UP queued at k=0) is performed.
         t = play(60, presses={0: [UP]})
         self.assertEqual((t[14]["x"], t[14]["y"], t[14]["dir"]), (390, 550, UP))
 
@@ -206,6 +206,20 @@ class GamePlay(unittest.TestCase):
         # ...and he respawns centred, facing right, with no leftover queued turn.
         self.assertEqual((t[11]["x"], t[11]["y"], t[11]["dir"], t[11]["queued"]),
                          (364, 552, RIGHT, None))
+
+    def test_a_turn_queued_before_a_death_does_not_come_back_after_the_respawn(self):
+        # UP is pressed at k=0 (blocked at the spawn tile, so queued) and left
+        # held. Blinky kills him at k=10, before column 15. The respawn drops
+        # the queue and nothing re-queues it: a key held through a death must
+        # be pressed again.
+        def teleport_ghost(k, ns):
+            if k == 10:
+                ns["blinkyx"], ns["blinkyy"] = ns["player_x"], ns["player_y"]
+        t = play(90, presses={0: [UP]}, on_frame=teleport_ghost)
+        self.assertEqual(t[11]["lives"], 2)
+        self.assertEqual(t[11]["queued"], None)
+        for k in range(11, 90):
+            self.assertEqual((t[k]["dir"], t[k]["y"]), (RIGHT, 552), f"frame {k}")
 
     def test_a_ghost_cannot_be_walked_through_head_on(self):
         # Drive Blinky leftwards along Pac-Man's corridor (2 px/frame) while he
