@@ -5,6 +5,11 @@ import collections
 import random
 import time
 
+# Turning rules live in movement.py / tiles.py so they can be unit-tested
+# (this file starts the game loop on import, so nothing here can be).
+from movement import press, step
+from tiles import RIGHT, LEFT, UP, DOWN
+
 pygame.init()
 
 width=758
@@ -29,14 +34,25 @@ ghost_images = []
 for i in range(1,7):
     ghost_images.append(pygame.transform.scale(pygame.image.load(f'pacman-v3/assets/ghost_images/{i}.png'),(25,23)))
 direction=0
-nextDirection=0
 counter=0
 
-player_x = 355
+# Pac-Man starts exactly centred in tile column 14 / row 23 (it used to be
+# x=355, 9 px short of centre). Being centred on the grid is what lets him
+# land on every tile centre later, which is where turns are performed.
+player_x = 364
 player_y = 552
-#L,R,U,D
-valid_moves = [False, False, False, False]
+# A turn the player has asked for and that will be taken at the next tile
+# centre (None = nothing queued). See movement.py.
+queued_turn = None
 valid_path = [0,7,8,'*']
+
+# arrow key -> direction code (0 right, 1 left, 2 up, 3 down)
+KEY_TO_DIRECTION = {
+    pygame.K_RIGHT: RIGHT,
+    pygame.K_LEFT: LEFT,
+    pygame.K_UP: UP,
+    pygame.K_DOWN: DOWN,
+}
 
 lives = 3
 livesBuffer = 0
@@ -417,24 +433,6 @@ def draw_player():
     elif direction == 3:
         screen.blit(pygame.transform.rotate(player_images[counter//5],270), (player_x,player_y))
 
-def check_position(playerx,playery):
-    turns = [False,False,False,False]
-    tile_height = (height-50)//31
-    tile_width = (width-30)//28
-    up_path = level[((playery+23)//tile_height)-1][(center_x//tile_width)]
-    down_path = level[(playery//tile_height)+1][(center_x//tile_width)]
-    right_path = level[(center_y//tile_height)][(playerx//tile_width)+1]
-    left_path = level[(center_y//tile_height)][((playerx+24)//tile_width)-1]
-    if left_path in valid_path:
-        turns[1] = True
-    if right_path in valid_path:
-        turns[0] = True
-    if up_path in valid_path:
-        turns[2] = True
-    if down_path in valid_path:
-        turns[3] = True
-    return turns
-
 def pelletScore(centerx,centery):
     scor=0
     tile_height = (height-50)//31
@@ -449,6 +447,8 @@ def pelletScore(centerx,centery):
     return scor
 
 def lifeLost():
+    global queued_turn
+    queued_turn = None      # a turn queued before dying must not survive the respawn
     #Ghost Data
     ghostspeed=2
     #blinky
@@ -475,7 +475,7 @@ def lifeLost():
     clydex=364
     clydey=336
     clyde_direction=2
-    player_x = 355
+    player_x = 364
     player_y = 552
     direction=0
     return ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,False,0
@@ -597,49 +597,28 @@ while run:
         player_x = width-75
     if player_x >width-75:
         player_x = 0
-    valid_moves = check_position(player_x,player_y)
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             run=False
         if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_RIGHT:
-                nextDirection = 0
-            if event.key == pygame.K_LEFT:
-                nextDirection = 1
-            if event.key == pygame.K_UP:
-                nextDirection = 2
-            if event.key == pygame.K_DOWN:
-                nextDirection = 3
+            # An arrow key press either changes direction now (reverse),
+            # queues a turn for the next junction, or cancels a queued turn.
+            # The rules are in movement.press.
+            if event.key in KEY_TO_DIRECTION:
+                direction, queued_turn = press(player_x, player_y, direction, queued_turn,
+                                               KEY_TO_DIRECTION[event.key], level, valid_path)
             if event.key == pygame.K_a:
                 print("box",blinky.box,pinky.box,inky.box,clyde.box,"dead",blinky.dead,pinky.dead,inky.dead,clyde.dead,"speed",blinky.speed,pinky.speed,inky.speed,clyde.speed,"direction",blinky.direction,pinky.direction,inky.direction,clyde.direction)
-        if event.type == pygame.KEYUP:
-            if event.key == pygame.K_RIGHT:
-                nextDirection = direction
-            if event.key == pygame.K_LEFT:
-                nextDirection = direction
-            if event.key == pygame.K_UP:
-                nextDirection = direction
-            if event.key == pygame.K_DOWN:
-                nextDirection = direction
-    if valid_moves[nextDirection] and ((player_y//tile_height == (player_y+23)//tile_height and nextDirection in [0,1]) or (player_x//tile_width == (player_x+24)//tile_width and nextDirection in [2,3])):
-        direction=nextDirection
-    if valid_moves[direction]:
+        # (Releasing a key no longer does anything. It used to throw away
+        # the player's pending direction, which is part of why turns felt bad.)
+
+    # Move 2 px (glides as before). A queued turn is taken only when he is
+    # centred in a tile; if a wall is dead ahead he waits there. See movement.step.
+    player_x, player_y, direction, queued_turn, moved = step(
+        player_x, player_y, direction, queued_turn, level, valid_path)
+    if moved:
         tempScore = pelletScore(center_x,center_y)
         score+=tempScore
-        if player_y//tile_height == (player_y+23)//tile_height:
-            if direction == 0:
-                player_x+=2
-                direction=0
-            if direction == 1:
-                player_x-=2
-                direction=1
-        if player_x//tile_width == (player_x+24)//tile_width:
-            if direction == 2:
-                player_y-=2
-                direction=2
-            if direction == 3:
-                player_y+=2
-                direction=3
     if tempScore > 10:
         power=True
         blinky.box=False

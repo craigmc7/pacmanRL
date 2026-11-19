@@ -18,14 +18,18 @@ THE RULES  (assume he is currently moving RIGHT)
   press DOWN   (a turn) and it's wall  queue cleared, keep going
 
 The newest press always wins, so the player can change their mind any time
-until the turn is actually performed (performing it is `step`'s job, which
-comes in the next commit).
+until the turn is actually performed. Performing it is `step`'s job (below).
 
 "IS THE TURN OPEN?" is answered against the NEXT DECISION TILE (tiles.py): the
 tile whose centre he reaches next. That is where the turn would actually
 happen, so that is the tile whose neighbour must be free.
 """
-from tiles import OPPOSITE, can_turn, next_decision_tile
+from tiles import (
+    DELTA, OPPOSITE, aligned_pixel, can_turn, next_decision_tile, true_tile,
+)
+
+SPEED = 2   # pixels per frame. Divides both tile sizes (26 and 24) evenly, so
+            # he lands exactly on every tile centre; see tiles.py.
 
 
 def press(x, y, direction, queued, key, board, walkable):
@@ -56,3 +60,32 @@ def press(x, y, direction, queued, key, board, walkable):
     if can_turn(board, walkable, tile, key):
         return direction, key
     return direction, None
+
+
+def step(x, y, direction, queued, board, walkable):
+    """Advance Pac-Man by one frame. Returns (x, y, direction, queued, moved).
+
+    Movement stays in pixels (SPEED per frame), so it glides. The only thing
+    that is tile-aware is WHEN he may change direction: exactly when he is
+    centred in a tile (a "decision point"). At a decision point:
+
+      1. If a turn is queued and it is open from this tile, take it.
+         Either way the queue is now spent.
+      2. If the way ahead is a wall he waits here (moved=False).
+      3. Otherwise he carries on.
+
+    Between decision points nothing about his direction changes (except a
+    reverse, which `press` handles instantly), so he always ends up exactly
+    centred in the corridor he turns into.
+    """
+    col, row = true_tile(x, y)
+    if (x, y) == aligned_pixel(col, row):          # a decision point
+        if queued is not None:
+            if can_turn(board, walkable, (col, row), queued):
+                direction = queued
+            queued = None
+        if not can_turn(board, walkable, (col, row), direction):
+            return x, y, direction, queued, False   # wall ahead: wait here
+
+    d_col, d_row = DELTA[direction]
+    return x + d_col * SPEED, y + d_row * SPEED, direction, queued, True

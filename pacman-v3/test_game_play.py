@@ -1,0 +1,184 @@
+"""Plays the REAL game (pacmanGame.py) headless with scripted key presses.
+
+    python pacman-v3/test_game_play.py        (run from anywhere; it changes into the repo root)
+
+Why this exists: pacmanGame.py is a script that starts its game loop on
+import, so unit tests cannot call its functions. Instead this harness runs the
+actual file but replaces three things:
+
+  * pygame.time.Clock  -> a fake whose tick() does not sleep. The game calls
+                          tick() once at the top of every frame, so we use it
+                          to record the game's state and to stop after N frames.
+  * pygame.event.get   -> returns the key presses we scripted for that frame.
+  * (SDL dummy video)  -> no window is opened.
+
+Frame numbering: `trace[k]` is the game state after k frames have been
+processed (trace[0] is the starting state). A key listed under `k` is pressed
+during the frame that follows trace[k].
+"""
+import os
+import random
+import sys
+import unittest
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+
+import pygame  # noqa: E402
+
+RIGHT, LEFT, UP, DOWN = 0, 1, 2, 3
+KEY = {RIGHT: pygame.K_RIGHT, LEFT: pygame.K_LEFT, UP: pygame.K_UP, DOWN: pygame.K_DOWN}
+
+
+class _Stop(Exception):
+    pass
+
+
+def play(frames, presses=None, releases=None, on_frame=None, source_path=None):
+    """Run pacmanGame.py for `frames` frames. Returns a list of state snapshots.
+
+    presses   {k: [direction, ...]}  KEYDOWN events delivered in the frame after trace[k]
+    releases  {k: [direction, ...]}  KEYUP events, same timing
+    on_frame  callback(k, namespace) run when trace[k] is taken, e.g. to move a ghost
+    source_path  run a different copy of the game (used to compare against the old code)
+    """
+    source_path = source_path or os.path.join(HERE, "pacmanGame.py")
+    presses = presses or {}
+    releases = releases or {}
+    trace = []
+    ns = {"__name__": "__main__", "__file__": os.path.join(HERE, "pacmanGame.py")}
+    calls = {"n": 0}
+
+    class FakeClock:
+        def tick(self, *_):
+            k = calls["n"]
+            calls["n"] += 1
+            trace.append({
+                "x": ns["player_x"], "y": ns["player_y"], "dir": ns["direction"],
+                "queued": ns.get("queued_turn"), "score": ns["score"], "lives": ns["lives"],
+            })
+            if on_frame:
+                on_frame(k, ns)
+            if k >= frames:
+                raise _Stop()
+            return 16
+
+    def fake_event_get(*_):
+        k = calls["n"] - 1            # the frame following trace[k]
+        events = [pygame.event.Event(pygame.KEYDOWN, key=KEY[d]) for d in presses.get(k, [])]
+        events += [pygame.event.Event(pygame.KEYUP, key=KEY[d]) for d in releases.get(k, [])]
+        return events
+
+    real_clock, real_get = pygame.time.Clock, pygame.event.get
+    pygame.time.Clock, pygame.event.get = (lambda: FakeClock()), fake_event_get
+    old_cwd = os.getcwd()
+    os.chdir(ROOT)                    # the game loads assets relative to the repo root
+    sys.modules.pop("board", None)    # fresh maze: the game eats pellets out of it
+    random.seed(0)
+    try:
+        with open(source_path, encoding="utf-8") as f:
+            source = f.read()
+        try:
+            exec(compile(source, source_path, "exec"), ns)
+        except _Stop:
+            pass
+    finally:
+        pygame.time.Clock, pygame.event.get = real_clock, real_get
+        os.chdir(old_cwd)
+    return trace
+
+
+class GamePlay(unittest.TestCase):
+    def test_starts_centred_on_a_tile(self):
+        t = play(1)
+        self.assertEqual((t[0]["x"], t[0]["y"]), (364, 552))
+        self.assertEqual(t[0]["lives"], 3)
+
+    def test_runs_right_and_stops_centred_against_the_wall(self):
+        t = play(120)
+        self.assertEqual((t[120]["x"], t[120]["y"]), (546, 552))   # column 21, centred
+        self.assertEqual(t[120]["lives"], 3)
+
+    def test_eating_pellets_scores_ten_each(self):
+        t = play(120)
+        self.assertGreater(t[120]["score"], 0)
+        self.assertEqual(t[120]["score"] % 10, 0)
+
+    def test_tap_a_little_early_turns_up_at_the_junction(self):
+        # Press UP at k=3 (x=370): the gap above column 15 is the next junction.
+        t = play(60, presses={3: [UP]})
+        self.assertEqual(t[3]["queued"], None)                     # not yet pressed
+        self.assertEqual(t[4]["queued"], UP)                       # queued, still heading right
+        self.assertEqual(t[4]["dir"], RIGHT)
+        self.assertEqual((t[13]["x"], t[13]["y"]), (390, 552))     # arrives centred on column 15
+        self.assertEqual((t[14]["x"], t[14]["y"], t[14]["dir"]), (390, 550, UP))
+        self.assertEqual(t[14]["queued"], None)
+        for k in range(14, 60):                                    # then glides straight up its lane
+            self.assertEqual(t[k]["x"], 390)
+
+    def test_pressing_too_early_is_rejected_not_remembered(self):
+        # At k=0 he is centred on column 14 whose top is a wall: UP is invalid
+        # and must NOT linger and fire at the next gap.
+        t = play(60, presses={0: [UP]})
+        self.assertEqual(t[1]["queued"], None)
+        self.assertEqual({s["y"] for s in t}, {552})                # never left the corridor
+
+    def test_queue_can_be_cancelled_by_pressing_the_current_direction(self):
+        t = play(60, presses={3: [UP], 8: [RIGHT]})
+        self.assertEqual(t[4]["queued"], UP)
+        self.assertEqual(t[9]["queued"], None)
+        self.assertEqual({s["y"] for s in t}, {552})
+
+    def test_queue_is_cleared_by_a_blocked_press(self):
+        t = play(60, presses={3: [UP], 8: [DOWN]})                 # wall below column 15
+        self.assertEqual(t[4]["queued"], UP)
+        self.assertEqual(t[9]["queued"], None)
+        self.assertEqual({s["y"] for s in t}, {552})
+
+    def test_reverse_is_immediate(self):
+        t = play(30, presses={3: [UP], 8: [LEFT]})
+        self.assertEqual(t[9]["dir"], LEFT)
+        self.assertEqual(t[9]["queued"], None)
+        self.assertLess(t[10]["x"], t[9]["x"])
+
+    def test_releasing_a_key_does_not_cancel_the_queue(self):
+        # The old code reset the pending direction on ANY key release.
+        t = play(40, presses={3: [UP]}, releases={5: [UP]})
+        self.assertEqual(t[6]["queued"], UP)
+        self.assertEqual(t[14]["dir"], UP)
+
+    def test_a_ghost_touching_pacman_still_costs_a_life(self):
+        # Collision stayed per-frame in pixels. Park Blinky on top of Pac-Man.
+        def teleport_ghost(k, ns):
+            if k == 10:
+                ns["blinkyx"], ns["blinkyy"] = ns["player_x"], ns["player_y"]
+        t = play(20, presses={8: [UP]}, on_frame=teleport_ghost)
+        self.assertEqual(t[10]["lives"], 3)
+        self.assertEqual(t[11]["lives"], 2)
+        # ...and he respawns centred, facing right, with no leftover queued turn.
+        self.assertEqual((t[11]["x"], t[11]["y"], t[11]["dir"], t[11]["queued"]),
+                         (364, 552, RIGHT, None))
+
+    def test_a_ghost_cannot_be_walked_through_head_on(self):
+        # Drive Blinky leftwards along Pac-Man's corridor (2 px/frame) while he
+        # runs right (2 px/frame): they close at 4 px/frame. They must register
+        # a hit while still overlapping, instead of swapping places unnoticed.
+        ghost_x = {}
+
+        def ghost_charges(k, ns):
+            ghost_x[k] = 364 + 26 * 8 - 2 * k
+            ns["blinkyx"], ns["blinkyy"] = ghost_x[k], 552
+
+        t = play(70, on_frame=ghost_charges)
+        hit = next(k for k, s in enumerate(t) if s["lives"] < 3)
+        gap = abs(ghost_x[hit - 1] - t[hit - 1]["x"])
+        self.assertLessEqual(gap, 30, f"hit registered with the ghost {gap}px away")
+        self.assertGreater(hit, 20, "collided far too early")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

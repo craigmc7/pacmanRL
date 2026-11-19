@@ -6,7 +6,10 @@ import unittest
 
 from board import boards
 from tiles import RIGHT, LEFT, UP, DOWN, aligned_pixel
-from movement import press
+import random
+
+from tiles import TILE_W, TILE_H, true_tile, is_open
+from movement import press, step
 
 WALKABLE = [0, 7, 8, '*']
 
@@ -100,6 +103,149 @@ class OtherDirections(unittest.TestCase):
     def test_reverse_while_heading_up(self):
         x, y = CROSSROADS[0], CROSSROADS[1] + 2
         self.assertEqual(press(x, y, UP, RIGHT, DOWN, boards, WALKABLE), (DOWN, None))
+
+
+class Sim:
+    """A tiny stand-in for the game loop: one Pac-Man, real board, frame by frame."""
+
+    def __init__(self, x=364, y=552, direction=RIGHT):
+        self.x, self.y, self.d, self.q, self.moved = x, y, direction, None, True
+
+    def key(self, k):
+        self.d, self.q = press(self.x, self.y, self.d, self.q, k, boards, WALKABLE)
+
+    def tick(self, frames=1):
+        for _ in range(frames):
+            self.x, self.y, self.d, self.q, self.moved = step(
+                self.x, self.y, self.d, self.q, boards, WALKABLE)
+        return self
+
+    @property
+    def pos(self):
+        return (self.x, self.y)
+
+
+class StepBasics(unittest.TestCase):
+    def test_glides_two_pixels_per_frame(self):
+        s = Sim()
+        s.tick()
+        self.assertEqual(s.pos, (366, 552))
+        s.tick()
+        self.assertEqual(s.pos, (368, 552))
+
+    def test_stops_dead_centre_against_a_wall(self):
+        # Row 23 runs right to column 21 then hits a wall. He must stop
+        # exactly centred on column 21 (x = 21*26 = 546), not short or past.
+        s = Sim().tick(300)
+        self.assertEqual(s.pos, (21 * TILE_W, 552))
+        self.assertFalse(s.moved)
+
+    def test_a_blocked_turn_leaves_him_moving(self):
+        s = Sim()
+        s.key(UP)                       # centred on (14,23): wall above -> rejected
+        s.tick(60)
+        self.assertEqual(s.d, RIGHT)
+        self.assertEqual(s.y, 552)
+
+
+class PerformingTurns(unittest.TestCase):
+    def test_early_tap_turns_at_the_next_junction(self):
+        s = Sim().tick(1)               # x=366, next centre is column 15
+        s.key(UP)
+        self.assertEqual(s.q, UP)
+        s.tick(11)                      # x=388: still short of column 15's centre (390)
+        self.assertEqual((s.d, s.pos), (RIGHT, (388, 552)))
+        s.tick(1)                       # x=390: the centre; the turn happens now
+        s.tick(1)
+        self.assertEqual(s.d, UP)
+        self.assertEqual(s.pos, (390, 550))    # moving up, still in column 15's lane
+        self.assertIsNone(s.q)
+
+    def test_after_the_turn_he_keeps_gliding_up_the_corridor(self):
+        s = Sim().tick(1)
+        s.key(UP)
+        s.tick(40)
+        self.assertEqual(s.d, UP)
+        self.assertEqual(s.x, 15 * TILE_W)     # never drifts off the lane
+        self.assertLess(s.y, 552)
+
+    def test_changing_mind_to_straight_before_the_junction_cancels_the_turn(self):
+        s = Sim().tick(1)
+        s.key(UP)
+        s.tick(6)
+        s.key(RIGHT)                    # cancel
+        s.tick(40)
+        self.assertEqual(s.d, RIGHT)
+        self.assertEqual(s.y, 552)      # sailed past the gap
+
+    def test_blocked_press_cancels_a_queued_turn(self):
+        s = Sim().tick(1)
+        s.key(UP)
+        s.tick(6)
+        s.key(DOWN)                     # wall below column 15: clears the queue
+        self.assertIsNone(s.q)
+        s.tick(40)
+        self.assertEqual((s.d, s.y), (RIGHT, 552))
+
+    def test_reverse_while_a_turn_is_queued_takes_effect_immediately(self):
+        s = Sim().tick(1)
+        s.key(UP)
+        s.tick(6)
+        s.key(LEFT)
+        self.assertEqual((s.d, s.q), (LEFT, None))
+        before = s.x
+        s.tick(3)
+        self.assertEqual(s.x, before - 3 * 2)
+
+    def test_replacing_a_queued_turn_with_another_open_one(self):
+        # Crossroads (6,5) opens both ways. Queue UP then change to DOWN.
+        s = Sim(x=156 - 8, y=120, direction=RIGHT)
+        s.key(UP)
+        s.tick(2)
+        s.key(DOWN)
+        self.assertEqual(s.q, DOWN)
+        s.tick(10)
+        self.assertEqual(s.d, DOWN)
+        self.assertEqual(s.x, 6 * TILE_W)
+
+    def test_stopped_at_a_wall_a_new_turn_goes_straight_away(self):
+        s = Sim().tick(300)             # stopped at the end of the corridor, col 21
+        self.assertFalse(s.moved)
+        s.key(UP)                       # (21,22) is a pellet: open
+        s.tick(1)
+        self.assertEqual(s.d, UP)
+        self.assertTrue(s.moved)
+
+    def test_late_press_is_not_magically_accepted_yet(self):
+        # Pressed 4 px after column 15's centre: that junction is gone, so the
+        # turn is checked against the following one instead. (The forgiving
+        # "cornering" tolerance is a later commit; this pins today's behaviour.)
+        s = Sim().tick(13 + 2)          # x = 364 + 30 = 394: past column 15's centre (390)
+        self.assertEqual(s.pos, (394, 552))
+        s.key(UP)
+        s.tick(1)
+        self.assertEqual(s.d, RIGHT)
+
+
+class StressTest(unittest.TestCase):
+    """Hammer it with random key presses and check the invariants that keep the
+    game sane: he never stands in a wall, never drifts off a corridor lane, and
+    a queued turn is always a real direction."""
+
+    def test_random_play_never_breaks_the_rules(self):
+        rng = random.Random(1234)
+        s = Sim()
+        for frame in range(60000):
+            if rng.random() < 0.15:
+                s.key(rng.randrange(4))
+            s.tick()
+            self.assertTrue(is_open(boards, WALKABLE, true_tile(s.x, s.y)),
+                            f"frame {frame}: inside a wall at {s.pos}")
+            self.assertTrue(s.x % TILE_W == 0 or s.y % TILE_H == 0,
+                            f"frame {frame}: off the lane at {s.pos}")
+            self.assertEqual(s.x % 2, 0)
+            self.assertEqual(s.y % 2, 0)
+            self.assertIn(s.q, (None, RIGHT, LEFT, UP, DOWN))
 
 
 if __name__ == "__main__":
