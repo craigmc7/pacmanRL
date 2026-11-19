@@ -10,7 +10,10 @@ from gymnasium.utils.env_checker import check_env  # noqa: E402
 
 from config import GameConfig  # noqa: E402
 from curriculum import STAGES, make_env  # noqa: E402
-from features import OBS_SIZE  # noqa: E402
+import features  # noqa: E402
+import tiles  # noqa: E402
+from features import OBS_SIZE, MAX_DIST  # noqa: E402
+from test_game_config import walk_distances  # noqa: E402
 
 GHOSTS, PEL = 17, 12     # slices of the 60-float layout (see features.py)
 
@@ -74,17 +77,28 @@ class CurriculumTest(unittest.TestCase):
         obs, _ = make_env("full_game").reset(seed=0)
         self.assertEqual(obs[59], 1.0)
 
-    def test_single_mode_nearest_pellet_is_the_target(self):
-        env = make_env("reach_target")
-        _, info = env.reset(seed=4)
-        col, row = info["target"]
-        self.assertEqual(env.game.level[row][col], 7)
-        self.assertEqual(env.game.pellets_left, 1)
+    def test_single_mode_nearest_pellet_points_at_the_target(self):
         self.assertIsNone(make_env("full_game").reset(seed=4)[1]["target"])
-        # The target is never the start tile, so the direction one-hot has exactly one 1.
-        obs = env.observe()
-        self.assertEqual(obs[PEL:PEL + 4].sum(), 1.0)
-        self.assertGreater(obs[PEL + 4], 0.0)
+        for seed in range(10):
+            env = make_env("reach_target")
+            _, info = env.reset(seed=seed)
+            target = info["target"]
+            col, row = target
+            self.assertEqual(env.game.level[row][col], 7)
+            self.assertEqual(env.game.pellets_left, 1)
+            obs = env.observe()
+            # Independent check: BFS from Pac-Man's tile gives the true distance to the target,
+            # and the one pellet on the maze is the target, so the observation must match it.
+            start = tiles.true_tile(env.game.player.x, env.game.player.y)
+            dist = walk_distances(env.game.level, start)[target]
+            self.assertGreater(dist, 0)
+            self.assertAlmostEqual(float(obs[PEL + 4]), min(dist, MAX_DIST) / MAX_DIST, places=5)
+            # The direction is the first step of a shortest path: one step closer to the target.
+            self.assertEqual(obs[PEL:PEL + 4].sum(), 1.0)
+            d = int(np.argmax(obs[PEL:PEL + 4]))
+            self.assertEqual(d, features.nearest_pellet(env.game.level, start)[0])
+            nxt = tiles.neighbour(start, d)
+            self.assertEqual(walk_distances(env.game.level, nxt)[target], dist - 1)
 
     def test_check_env_each_stage(self):
         for name in STAGES:

@@ -14,6 +14,7 @@ import copy
 import random
 
 import movement
+import tiles
 from tiles import TILE_W, TILE_H, SCREEN_W
 from config import GameConfig
 from ghosts import VALID_PATH, make_ghosts, overlaps
@@ -68,10 +69,12 @@ class Game:
             # Keep one pellet as the target; the rest of the maze is cleared. The rng is drawn
             # here, AFTER make_ghosts and only in this mode, so default games keep the same
             # random stream. The start tile is excluded so the episode cannot win at frame 0.
-            start = (self.player.x // TILE_W, self.player.y // TILE_H)
-            tiles = [(c, r) for r, row in enumerate(self.level) for c, t in enumerate(row)
-                     if t in (7, 8) and (c, r) != start]
-            target = self.rng.choice(tiles)
+            # NOTE: "single" removes ALL power pellets and makes the target a normal pellet
+            # (code 7, worth 10), whatever config.power_pellets says.
+            start = tiles.true_tile(self.player.x, self.player.y)
+            candidates = [(c, r) for r, row in enumerate(self.level) for c, t in enumerate(row)
+                          if t in (7, 8) and (c, r) != start]
+            target = self.rng.choice(candidates)
             for row in self.level:
                 row[:] = [0 if t in (7, 8) else t for t in row]
             self.level[target[1]][target[0]] = 7

@@ -1,4 +1,5 @@
 """Tests for the curriculum switches (config.py + Game(config=...)). No pygame."""
+import collections
 import copy
 import os
 import random
@@ -9,7 +10,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from board import boards  # noqa: E402
 from config import GameConfig  # noqa: E402
+import tiles  # noqa: E402
 from game import Game  # noqa: E402
+from ghosts import VALID_PATH  # noqa: E402
+from player import Player  # noqa: E402
 from tiles import TILE_W, TILE_H  # noqa: E402
 
 
@@ -29,6 +33,20 @@ def place_next_to(g, c, r):
             g.player.x, g.player.y, g.player.direction = nc * TILE_W, nr * TILE_H, d
             return
     raise AssertionError("no walkable neighbour")
+
+
+def walk_distances(level, start):
+    """Breadth-first search: {tile: moves from start} over walkable tiles (ghosts.VALID_PATH)."""
+    dist = {start: 0}
+    queue = collections.deque([start])
+    while queue:
+        cur = queue.popleft()
+        for d in range(4):
+            nxt = tiles.neighbour(cur, d)
+            if nxt not in dist and tiles.is_open(level, VALID_PATH, nxt):
+                dist[nxt] = dist[cur] + 1
+                queue.append(nxt)
+    return dist
 
 
 class Validation(unittest.TestCase):
@@ -109,8 +127,18 @@ class Single(unittest.TestCase):
             self.assertEqual(len(ps), 1)
             self.assertEqual(g.pellets_left, 1)
             self.assertEqual(ps[0], g.target)
-            self.assertNotEqual(ps[0], (g.player.x // TILE_W, g.player.y // TILE_H))
+            self.assertNotEqual(ps[0], tiles.true_tile(g.player.x, g.player.y))
             self.assertIn(boards[ps[0][1]][ps[0][0]], (7, 8))
+
+    def test_every_candidate_target_reachable_from_start(self):
+        # The target is drawn from ALL pellets except the start tile, so each must be reachable.
+        start = tiles.true_tile(Player().x, Player().y)
+        reach = walk_distances(boards, start)
+        candidates = [t for t in tiles_with(boards, (7, 8)) if t != start]
+        self.assertTrue(candidates)
+        for t in candidates:
+            self.assertIn(t, reach, f"pellet {t} unreachable from {start}")
+            self.assertGreater(reach[t], 0)
 
     def test_seeding(self):
         self.assertEqual(make(seed=4, pellets="single").target, make(seed=4, pellets="single").target)

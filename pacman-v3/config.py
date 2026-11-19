@@ -3,11 +3,11 @@
 WHY: learning the full game from scratch is hard, so the RL agent is taught in steps. Each
 step is the same Game with a few things switched off. The four curriculum stages are:
 
-  1. Reach the target   num_ghosts=0, pellets="single", power_pellets=False.
+  1. Reach the target   num_ghosts=0, lives=1, pellets="single", power_pellets=False.
                         One pellet is left on the maze; eating it wins. This teaches
                         "navigate the maze to a goal" with nothing that can kill the agent.
-  2. Clear the pellets  num_ghosts=0 (pellets="all"). Same navigation, but it must plan a
-                        route that visits every pellet.
+  2. Clear the pellets  num_ghosts=0, lives=1, power_pellets=False (pellets="all"). Same
+                        navigation, but it must plan a route that visits every pellet.
   3. One ghost          num_ghosts=1. Now it must also avoid danger.
   4. Full game          the defaults: 4 ghosts, 3 lives, power pellets, all pellets.
 
@@ -25,7 +25,9 @@ class GameConfig:
     num_ghosts: int = 4          # 0..4; the first n of blinky, pinky, inky, clyde
     lives: int = 3               # starting lives, >= 1
     power_pellets: bool = True   # False: power pellets become normal pellets
-    pellets: str = "all"         # "all" or "single" (one randomly placed target pellet)
+    # "all" or "single" (one randomly placed target pellet). "single" removes ALL power pellets
+    # and makes the target a normal pellet, whatever power_pellets says.
+    pellets: str = "all"
 
     def __post_init__(self):
         if not isinstance(self.num_ghosts, int) or not 0 <= self.num_ghosts <= 4:
