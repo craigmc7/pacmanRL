@@ -378,6 +378,10 @@ class Ghost:
             self.y=312
             self.x=338
             self.box=True
+            # Revive at the normal speed: the main loop still moves this ghost
+            # once this frame, and a 3 px step would knock y off the tile grid
+            # (see the test for why that breaks the ghost for good).
+            self.speed=2
             return 2
         else:
             path = bfs(boards,(self.centerx//tile_width,self.centery//tile_height),(338//tile_width,312//tile_height))
@@ -531,8 +535,8 @@ while run:
         if blinky_direction == 3 and blinky.turns[3]:
             blinky.y+=blinky.speed
     if pinky.dead:
-        pinky_direction=pinky.dead_move()
         pinky.speed=3
+        pinky_direction=pinky.dead_move()
         if pinky_direction == 0 and pinky.turns[0]:
             pinky.x+=pinky.speed
         if pinky_direction == 1 and pinky.turns[1]:

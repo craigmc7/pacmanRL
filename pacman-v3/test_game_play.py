@@ -34,6 +34,9 @@ RIGHT, LEFT, UP, DOWN = 0, 1, 2, 3
 KEY = {RIGHT: pygame.K_RIGHT, LEFT: pygame.K_LEFT, UP: pygame.K_UP, DOWN: pygame.K_DOWN}
 
 
+GHOSTS = ("blinky", "pinky", "inky", "clyde")
+
+
 class _Stop(Exception):
     pass
 
@@ -60,6 +63,9 @@ def play(frames, presses=None, releases=None, on_frame=None, source_path=None):
             trace.append({
                 "x": ns["player_x"], "y": ns["player_y"], "dir": ns["direction"],
                 "queued": ns.get("queued_turn"), "score": ns["score"], "lives": ns["lives"],
+                # per-ghost state, keyed by name: x, y, dead, box, direction
+                "ghosts": {g: (ns[g + "x"], ns[g + "y"], ns[g + "dead"], ns[g + "_box"], ns[g + "_direction"])
+                           for g in GHOSTS},
             })
             if on_frame:
                 on_frame(k, ns)
@@ -236,6 +242,39 @@ class GamePlay(unittest.TestCase):
         gap = abs(ghost_x[hit - 1] - t[hit - 1]["x"])
         self.assertLessEqual(gap, 30, f"hit registered with the ghost {gap}px away")
         self.assertGreater(hit, 20, "collided far too early")
+
+    def test_an_eaten_ghost_returns_to_the_cage_revives_and_roams_on_the_tile_grid(self):
+        # Bug: a revived ghost was moved once more at the dead speed (3 px),
+        # which left its y off the tile grid (309, then 307, 305, ... never a
+        # multiple of 24). The ghost only picks a new direction when it is
+        # exactly on a tile, so it never did: it ran straight until a wall and
+        # then shuttled back and forth towards its target. Check all four.
+        for g in GHOSTS:
+            with self.subTest(ghost=g):
+                def eat_it(k, ns):
+                    if k == 5:                    # power pellet, ghost right on top of Pac-Man
+                        ns["power"], ns["ghostspeed"] = True, 1
+                        ns[g + "_box"] = False
+                        ns[g + "x"], ns[g + "y"] = ns["player_x"], ns["player_y"]
+                    if k > 5:
+                        ns["powertimer"] = 0      # keep the power on
+                        for o in GHOSTS:          # park the others in the cage
+                            if o != g:
+                                ns[o + "x"], ns[o + "y"] = 338, 312
+                                ns[o + "dead"], ns[o + "_box"] = False, False
+                t = play(800, on_frame=eat_it)
+                gh = [s["ghosts"][g] for s in t]              # (x, y, dead, box, direction)
+                self.assertTrue(gh[6][2], "eaten")
+                rev = next(k for k in range(7, len(gh)) if gh[k - 1][2] and not gh[k][2])
+                self.assertEqual(t[rev]["lives"], 3)
+                self.assertEqual((gh[rev][0], gh[rev][1]), (338, 310))      # revived: one 2 px step, on the grid
+                for i in range(1, 8):                                       # normal speed leaving the cage
+                    self.assertEqual(gh[rev + i][1], gh[rev][1] - 2 * i)
+                self.assertLess(gh[rev + 40][1], 288, "left the cage")
+                end = next((k for k in range(rev, len(t)) if t[k]["lives"] < 3), len(t))
+                aligned = [k for k in range(rev, end)
+                           if gh[k][1] % 24 == 0 and gh[k][0] % 26 <= 1]    # exactly on a tile: can choose a turn
+                self.assertGreater(len(aligned), 10, "never back on the tile grid")
 
     def test_long_random_play_survives_deaths_and_respawns(self):
         # 6000 frames of random key presses/releases with the real ghosts
