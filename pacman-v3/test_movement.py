@@ -9,7 +9,7 @@ from tiles import RIGHT, LEFT, UP, DOWN, aligned_pixel
 import random
 
 from tiles import TILE_W, TILE_H, true_tile, is_open
-from movement import press, step, recheck_held
+from movement import press, step, recheck_held, CORNER_TOLERANCE
 
 WALKABLE = [0, 7, 8, '*']
 
@@ -216,15 +216,65 @@ class PerformingTurns(unittest.TestCase):
         self.assertEqual(s.d, UP)
         self.assertTrue(s.moved)
 
-    def test_late_press_is_not_magically_accepted_yet(self):
-        # Pressed 4 px after column 15's centre: that junction is gone, so the
-        # turn is checked against the following one instead. (The forgiving
-        # "cornering" tolerance is a later commit; this pins today's behaviour.)
-        s = Sim().tick(13 + 2)          # x = 364 + 30 = 394: past column 15's centre (390)
-        self.assertEqual(s.pos, (394, 552))
+
+
+class LatePressForgiveness(unittest.TestCase):
+    """A turn pressed just AFTER a junction's centre is still taken (cornering)."""
+
+    def late_up(self, pixels_past):
+        # Column 15's centre is x=390. Be `pixels_past` beyond it, heading right.
+        s = Sim(x=390 + pixels_past, y=552, direction=RIGHT)
         s.key(UP)
-        s.tick(1)
+        return s
+
+    def test_accepted_within_the_window(self):
+        for over in (2, 4, 6):
+            with self.subTest(pixels_past=over):
+                s = self.late_up(over)
+                self.assertEqual((s.d, s.q), (UP, None))            # turns on the spot
+
+    def test_eases_back_onto_the_corridor_centre_line(self):
+        s = self.late_up(6)
+        xs = []
+        for _ in range(5):
+            s.tick()
+            xs.append(s.x)
+        self.assertEqual(xs, [394, 392, 390, 390, 390])              # 2 px per frame, then straight
+        self.assertEqual(s.y, 552 - 5 * 2)                            # moving up the whole time
+
+    def test_rejected_beyond_the_window(self):
+        s = self.late_up(8)
+        self.assertEqual((s.d, s.q), (RIGHT, None))                  # next junction has no gap above
+
+    def test_not_taken_if_the_passed_tile_has_no_opening(self):
+        s = Sim(x=390 + 2, y=552, direction=RIGHT)
+        s.key(DOWN)                                                    # wall below column 15
+        self.assertEqual((s.d, s.q), (RIGHT, None))
+
+    def test_works_when_travelling_vertically_too(self):
+        # Heading DOWN column 6, 4 px past the centre of the crossroads (6,5).
+        s = Sim(x=6 * TILE_W, y=5 * TILE_H + 4, direction=DOWN)
+        s.key(RIGHT)
         self.assertEqual(s.d, RIGHT)
+        s.tick(2)
+        self.assertEqual(s.y, 5 * TILE_H)                              # eased onto row 5's centre line
+
+    def test_can_be_switched_off(self):
+        import movement
+        old = movement.CORNER_TOLERANCE
+        movement.CORNER_TOLERANCE = 0
+        try:
+            s = self.late_up(2)
+            self.assertEqual((s.d, s.q), (RIGHT, None))
+        finally:
+            movement.CORNER_TOLERANCE = old
+
+    def test_held_key_catches_the_junction_just_passed(self):
+        # Hold UP; the first gap is column 15. Even if the key only goes down
+        # 4 px after its centre it still turns.
+        s = Sim(x=390 + 4, y=552, direction=RIGHT)
+        s.key(UP)
+        self.assertEqual(s.d, UP)
 
 
 class HeldKeys(unittest.TestCase):
@@ -282,11 +332,40 @@ class StressTest(unittest.TestCase):
             s.tick()
             self.assertTrue(is_open(boards, WALKABLE, true_tile(s.x, s.y)),
                             f"frame {frame}: inside a wall at {s.pos}")
-            self.assertTrue(s.x % TILE_W == 0 or s.y % TILE_H == 0,
+            # On a corridor's centre line, or at most CORNER_TOLERANCE px off it
+            # (the brief sideways easing after a forgiven late turn).
+            col, row = true_tile(s.x, s.y)
+            ax, ay = aligned_pixel(col, row)
+            self.assertTrue(abs(s.x - ax) <= CORNER_TOLERANCE or abs(s.y - ay) <= CORNER_TOLERANCE,
                             f"frame {frame}: off the lane at {s.pos}")
             self.assertEqual(s.x % 2, 0)
             self.assertEqual(s.y % 2, 0)
             self.assertIn(s.q, (None, RIGHT, LEFT, UP, DOWN))
+
+    def test_random_play_with_held_keys_never_breaks_the_rules(self):
+        # Same invariants, but keys now go down AND up at random and held keys
+        # are re-checked every frame, together with the late-turn forgiveness.
+        from tiles import next_decision_tile
+        rng = random.Random(99)
+        s = Sim()
+        held, held_tile = None, None
+        for frame in range(60000):
+            r = rng.random()
+            if r < 0.08:
+                held = rng.randrange(4)
+                s.key(held)
+                held_tile = next_decision_tile(s.x, s.y, s.d)
+            elif r < 0.14:
+                held = None
+            s.d, s.q, held_tile = recheck_held(
+                s.x, s.y, s.d, s.q, held, held_tile, boards, WALKABLE)
+            s.tick()
+            col, row = true_tile(s.x, s.y)
+            ax, ay = aligned_pixel(col, row)
+            self.assertTrue(is_open(boards, WALKABLE, (col, row)), f"frame {frame}: in a wall at {s.pos}")
+            self.assertTrue(abs(s.x - ax) <= CORNER_TOLERANCE or abs(s.y - ay) <= CORNER_TOLERANCE,
+                            f"frame {frame}: off the lane at {s.pos}")
+            self.assertEqual((s.x % 2, s.y % 2), (0, 0))
 
 
 if __name__ == "__main__":

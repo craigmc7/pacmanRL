@@ -25,11 +25,32 @@ tile whose centre he reaches next. That is where the turn would actually
 happen, so that is the tile whose neighbour must be free.
 """
 from tiles import (
-    DELTA, OPPOSITE, aligned_pixel, can_turn, next_decision_tile, true_tile,
+    DELTA, DOWN, LEFT, OPPOSITE, RIGHT, UP,
+    aligned_pixel, can_turn, next_decision_tile, true_tile,
 )
 
 SPEED = 2   # pixels per frame. Divides both tile sizes (26 and 24) evenly, so
             # he lands exactly on every tile centre; see tiles.py.
+
+CORNER_TOLERANCE = 6   # px. A turn pressed up to this far PAST a junction's
+                       # centre is still accepted (3 frames at 2 px/frame).
+                       # Set to 0 to switch the forgiveness off.
+
+
+def _just_passed_centre(x, y, direction):
+    """True if he is within CORNER_TOLERANCE px beyond the centre of his tile,
+    measured along his direction of travel, and is on the corridor's centre line."""
+    col, row = true_tile(x, y)
+    ax, ay = aligned_pixel(col, row)
+    if direction == RIGHT:
+        over, on_lane = x - ax, y == ay
+    elif direction == LEFT:
+        over, on_lane = ax - x, y == ay
+    elif direction == DOWN:
+        over, on_lane = y - ay, x == ax
+    else:  # UP
+        over, on_lane = ay - y, x == ax
+    return on_lane and 0 < over <= CORNER_TOLERANCE
 
 
 def press(x, y, direction, queued, key, board, walkable):
@@ -52,8 +73,17 @@ def press(x, y, direction, queued, key, board, walkable):
     if key == OPPOSITE[direction]:
         return key, None
 
-    # Otherwise it is a turn (left/right of his travel). Check it against the
-    # tile where it would really happen. If it is open, queue it (replacing
+    # Otherwise it is a turn (left/right of his travel).
+    #
+    # FORGIVENESS: if he only just passed the centre of the tile he is in
+    # (within CORNER_TOLERANCE px) and that tile has the opening, take the turn
+    # NOW instead of making the player wait for the next junction. `step` then
+    # eases him sideways onto the new lane over the next frames.
+    if _just_passed_centre(x, y, direction) and can_turn(
+            board, walkable, true_tile(x, y), key):
+        return key, None
+
+    # Otherwise check it against the tile where it would really happen. If it is open, queue it (replacing
     # whatever was queued). If not, the player gave up the old plan for one
     # that is impossible: clear the queue and keep the current direction.
     tile = next_decision_tile(x, y, direction)
@@ -110,4 +140,14 @@ def step(x, y, direction, queued, board, walkable):
             return x, y, direction, queued, False   # wall ahead: wait here
 
     d_col, d_row = DELTA[direction]
-    return x + d_col * SPEED, y + d_row * SPEED, direction, queued, True
+    nx, ny = x + d_col * SPEED, y + d_row * SPEED
+
+    # After a forgiven (late) turn he is a few px off the centre line of the
+    # corridor he turned into. Slide him back onto it, SPEED px per frame,
+    # while he keeps moving forward: a short diagonal, so no visible jump.
+    ax, ay = aligned_pixel(col, row)
+    if d_col == 0 and x != ax:           # travelling up/down: centre line is x == ax
+        nx = x + (SPEED if ax > x else -SPEED)
+    elif d_row == 0 and y != ay:         # travelling left/right: centre line is y == ay
+        ny = y + (SPEED if ay > y else -SPEED)
+    return nx, ny, direction, queued, True

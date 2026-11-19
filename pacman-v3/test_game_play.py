@@ -172,6 +172,21 @@ class GamePlay(unittest.TestCase):
         t = play(80, presses={0: [DOWN]}, releases={20: [DOWN]})
         self.assertEqual({s["y"] for s in t}, {552})
 
+    def test_a_slightly_late_tap_still_turns(self):
+        # Column 15's centre is reached at k=13. Tap UP 1-3 frames after it
+        # (2-6 px late): he still turns, and ends up centred in the corridor.
+        for late in (1, 2, 3):
+            with self.subTest(frames_late=late):
+                k = 13 + late
+                t = play(60, presses={k: [UP]}, releases={k + 1: [UP]})
+                self.assertEqual(t[k + 1]["dir"], UP)
+                self.assertEqual(t[k + 6]["x"], 390)               # eased back onto column 15
+                self.assertLess(t[40]["y"], 552)                   # and is going up the corridor
+
+    def test_a_tap_four_frames_late_misses(self):
+        t = play(60, presses={17: [UP]}, releases={18: [UP]})
+        self.assertEqual({s["y"] for s in t}, {552})
+
     def test_a_ghost_touching_pacman_still_costs_a_life(self):
         # Collision stayed per-frame in pixels. Park Blinky on top of Pac-Man.
         def teleport_ghost(k, ns):
@@ -199,6 +214,27 @@ class GamePlay(unittest.TestCase):
         gap = abs(ghost_x[hit - 1] - t[hit - 1]["x"])
         self.assertLessEqual(gap, 30, f"hit registered with the ghost {gap}px away")
         self.assertGreater(hit, 20, "collided far too early")
+
+    def test_long_random_play_survives_deaths_and_respawns(self):
+        # 6000 frames of random key presses/releases with the real ghosts
+        # hunting him. Exercises dying, respawning and every movement rule
+        # together; any exception in the game would fail the test.
+        rng = random.Random(7)
+        presses, releases = {}, {}
+        for k in range(6000):
+            if rng.random() < 0.10:
+                presses.setdefault(k, []).append(rng.randrange(4))
+            if rng.random() < 0.08:
+                releases.setdefault(k, []).append(rng.randrange(4))
+        t = play(6000, presses=presses, releases=releases)
+        self.assertGreater(len(t), 100)
+        for k, s in enumerate(t):
+            self.assertEqual((s["x"] % 2, s["y"] % 2), (0, 0), f"frame {k}")
+            self.assertIn(s["dir"], (0, 1, 2, 3))
+        died = [k for k in range(1, len(t)) if t[k]["lives"] < t[k - 1]["lives"]]
+        for k in died:                          # every death respawns him centred, facing right, nothing queued
+            self.assertEqual((t[k]["x"], t[k]["y"], t[k]["dir"], t[k]["queued"]), (364, 552, RIGHT, None))
+        print(f"  [{len(t)} frames played, {len(died)} deaths, final score {t[-1]['score']}]")
 
 
 if __name__ == "__main__":
