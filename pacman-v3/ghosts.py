@@ -13,7 +13,6 @@ traces (test_golden_trace.py) compare the game against a recording of it.
 """
 import collections
 import random
-import time
 
 from tiles import SCREEN_W, COLS, ROWS, TILE_W, TILE_H
 
@@ -253,8 +252,10 @@ class Ghost:
                 if len(path) > 1:
                     self._steer_along(path)
             except TypeError:
-                print(target_x, target_y, boards[target_y][target_x])
-                time.sleep(30)
+                # bfs found no path (returns None). This was a debugging pause (print + sleep 30 s)
+                # while Inky's targeting was built; it would freeze a training worker, so the ghost
+                # now just keeps its current direction for this frame.
+                pass
         else:
             self._random_turn()
         return self.direction
