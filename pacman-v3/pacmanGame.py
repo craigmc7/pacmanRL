@@ -131,11 +131,11 @@ while run:
                 debug_views[view] = not debug_views[view]
 
     game.tick(presses)
+    if game.game_over:
+        run=False       # checked first: the fatal frame also has died=True
+        continue
     if game.died:
         continue        # as before: no lives drawing and no flip on the frame Pac-Man dies
-    if game.game_over:
-        run=False
-        continue
     livesx=600
     livesBuffer=0
     for i in range(game.lives):

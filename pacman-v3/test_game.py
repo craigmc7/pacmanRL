@@ -121,16 +121,36 @@ class GameTick(unittest.TestCase):
                          (player_module.START_X, player_module.START_Y, player_module.START_DIRECTION, None))
         self.assertEqual([(gh.x, gh.y) for gh in g.ghosts], [(x, y) for x, y, _ in SPAWNS])
 
-    def test_game_over_is_flagged_one_frame_after_the_last_life(self):
-        g = new_game()
-        g.lives = 1
+    def kill(self, g):
         g.ghosts[0].x, g.ghosts[0].y = g.player.x, g.player.y
         g.tick()
+
+    def snapshot(self, g):
+        return (g.player.x, g.player.y, g.player.direction, g.score, g.lives, g.powertimer,
+                g.died, g.game_over, ghost_positions(g))
+
+    def test_game_over_on_the_same_frame_as_the_third_death(self):
+        g = new_game()
+        for expected_lives in (2, 1):
+            self.kill(g)
+            self.assertEqual(g.lives, expected_lives)
+            self.assertFalse(g.game_over)   # not over while a life remains
+        self.kill(g)
         self.assertEqual(g.lives, 0)
         self.assertTrue(g.died)
-        self.assertFalse(g.game_over)       # old quirk: the death frame skips the lives==0 check
-        g.tick()
         self.assertTrue(g.game_over)
+
+    def test_tick_after_game_over_changes_nothing(self):
+        g = new_game()
+        g.lives = 1
+        self.kill(g)
+        self.assertTrue(g.game_over)
+        g.ghosts[1].x, g.ghosts[1].y = g.player.x, g.player.y   # would be a 4th death
+        before = self.snapshot(g)
+        for _ in range(5):
+            g.tick([1])
+        self.assertEqual(self.snapshot(g), before)
+        self.assertEqual(g.lives, 0)        # never negative
 
     def test_a_reverse_press_turns_him_round_in_the_same_frame(self):
         g = new_game()

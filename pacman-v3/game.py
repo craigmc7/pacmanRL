@@ -46,7 +46,7 @@ class Game:
         self.numGhostsEaten = 0
         self.pelletsEaten = 0
         self.died = False            # True for the frame in which Pac-Man lost a life
-        self.game_over = False       # set when lives hit 0 (one frame after the fatal frame)
+        self.game_over = False       # terminal: set in the very frame lives reaches 0
 
     def pellet_score(self, center_x, center_y):
         """Eat the pellet on the tile under (center_x, center_y): 10 / 50 points, or 0."""
@@ -69,7 +69,10 @@ class Game:
 
     def tick(self, presses=()):
         """Run one frame. `presses` are the arrow-key presses of this frame, as direction
-        codes (0 right, 1 left, 2 up, 3 down), in order."""
+        codes (0 right, 1 left, 2 up, 3 down), in order. After game over this does nothing,
+        so the final state stays frozen for whoever reads it (e.g. an RL environment)."""
+        if self.game_over:
+            return
         player = self.player
         temp_score = 0
         # Pac-Man's centre as of the start of the frame (x+13, y+12).
@@ -133,11 +136,9 @@ class Game:
             # powertimer is NOT reset on death; power and ghostspeed are.
             self.power = False
             self.ghostspeed = 2
-            # Return here: the rest of the frame (the lives==0 check and the powertimer
-            # tick) is skipped, so game over is noticed one frame later.
-            return
-        if self.lives == 0:
-            self.game_over = True
+            if self.lives == 0:
+                self.game_over = True      # same frame as the fatal hit; lives never goes below 0
+            # Return here: the rest of the frame (the powertimer tick) is skipped.
             return
         if 0 < temp_score <= 10:
             self.pelletsEaten += 1
@@ -148,4 +149,4 @@ class Game:
             self.power = False
             self.powertimer = 0
         # TODO (stage 3): win when all pellets are eaten (the old code tried to reload the
-        # maze here, but never worked), and game over as a proper terminal state.
+        # maze here, but never worked).
