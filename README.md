@@ -12,6 +12,16 @@ From the repo root (asset paths are relative to it):
 
 Arrow keys move Pac-Man. 3 lives. F3 toggles a debug overlay (off by default).
 
+While the overlay is on, the number keys switch views (they do nothing when it
+is off, and never affect the game):
+
+- `1` player: his true tile and next decision tile, plus his true tile, x, y,
+  direction, next decision tile and queued turn as text (on by default)
+- `2` ghosts: a label by each ghost with name, tile, x, y and direction (on)
+- `3` hitboxes: four red dots at the corners of each ghost's 26x24 box (off)
+
+A legend at the bottom shows the keys and which views are on.
+
 ## How turning works
 Pac-Man moves in pixels (2 px per frame, so he glides), but turns are decided
 on the tile grid. Tiles are 26x24 px, so he lands exactly on a tile centre

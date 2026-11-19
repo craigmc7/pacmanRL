@@ -47,6 +47,8 @@ player_y = 552
 queued_turn = None
 # Debug overlay (debug_overlay.py), toggled with F3. Off by default.
 debug_on = False
+# Which debug views are shown while it is on; keys 1/2/3 flip them (debug_overlay.VIEW_KEYS).
+debug_views = dict(debug_overlay.DEFAULT_VIEWS)
 valid_path = [0,7,8,'*']
 
 # arrow key -> direction code (0 right, 1 left, 2 up, 3 down)
@@ -614,6 +616,10 @@ while run:
                 # One toggle per press (KEYDOWN, not polling). F3 is not an
                 # arrow key, so it never reaches press().
                 debug_on = not debug_on
+            if debug_on and event.key in debug_overlay.VIEW_KEYS:
+                # Only while debug is on; not an arrow key, so it never reaches press().
+                view = debug_overlay.VIEW_KEYS[event.key]
+                debug_views[view] = not debug_views[view]
 
     # Move 2 px (glides as before). A queued turn is taken only when he is
     # centred in a tile; if a wall is dead ahead he waits there. See movement.step.
@@ -726,6 +732,10 @@ while run:
     '''
 
     if debug_on:
-        debug_overlay.draw(screen, font, player_x, player_y, direction, queued_turn)
+        debug_overlay.draw(screen, debug_views, (player_x, player_y, direction, queued_turn),
+                           [("Blinky", blinkyx, blinkyy, blinky_direction),
+                            ("Pinky", pinkyx, pinkyy, pinky_direction),
+                            ("Inky", inkyx, inkyy, inky_direction),
+                            ("Clyde", clydex, clydey, clyde_direction)])
     pygame.display.flip()
 pygame.quit()

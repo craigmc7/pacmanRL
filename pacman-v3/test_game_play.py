@@ -98,6 +98,10 @@ def play(frames, presses=None, releases=None, on_frame=None, source_path=None,
     real_clock, real_get = pygame.time.Clock, pygame.event.get
     pygame.time.Clock, pygame.event.get = (lambda: FakeClock()), fake_event_get
     debug_overlay.draw = counting_draw
+    # A game that ends calls pygame.quit(), which invalidates the overlay's cached
+    # Font (using it later crashes pygame). The real game exits right after, so only
+    # a harness that starts several games in one process has to drop the cache.
+    debug_overlay._cache.clear()
     old_cwd = os.getcwd()
     os.chdir(ROOT)                    # the game loads assets relative to the repo root
     sys.modules.pop("board", None)    # fresh maze: the game eats pellets out of it
@@ -366,6 +370,123 @@ class DebugOverlayDoesNotAffectPlay(unittest.TestCase):
             return seen["p"]
         # on_frame at k=5 runs before frame 5 is drawn, so it sees frame 4's pixels
         self.assertNotEqual(pixel({0: [self.F3]}), pixel({}))
+
+
+class DebugViewKeys(unittest.TestCase):
+    """The 1/2/3 view keys: only while debug is on, only their own view, and never gameplay."""
+    F3, K1, K2, K3 = pygame.K_F3, pygame.K_1, pygame.K_2, pygame.K_3
+    DEFAULTS = {"player": True, "ghosts": True, "hitboxes": False}
+
+    @staticmethod
+    def views_at(frames, raw_keys):
+        """{k: copy of debug_views as seen at trace[k]} plus {k: debug_on}."""
+        views, on = {}, {}
+
+        def grab(k, ns):
+            views[k] = dict(ns["debug_views"])
+            on[k] = ns["debug_on"]
+        play(frames, raw_keys=raw_keys, on_frame=grab)
+        return views, on
+
+    def test_number_keys_do_nothing_while_debug_is_off(self):
+        stats = {}
+        views = {}
+        play(10, raw_keys={0: [self.K1, self.K2, self.K3], 3: [self.K1]}, stats=stats,
+             on_frame=lambda k, ns: views.update({k: dict(ns["debug_views"])}))
+        self.assertEqual(views[9], self.DEFAULTS)
+        self.assertEqual(stats["overlay_draws"], 0)
+
+    def test_with_debug_on_each_key_flips_exactly_its_own_view(self):
+        keys = {0: [self.F3], 2: [self.K1], 4: [self.K2], 6: [self.K3], 8: [self.K3], 10: [self.K1]}
+        views, on = self.views_at(14, keys)
+        self.assertTrue(on[1])
+        self.assertEqual(views[1], self.DEFAULTS)
+        self.assertEqual(views[3], {"player": False, "ghosts": True, "hitboxes": False})
+        self.assertEqual(views[5], {"player": False, "ghosts": False, "hitboxes": False})
+        self.assertEqual(views[7], {"player": False, "ghosts": False, "hitboxes": True})
+        self.assertEqual(views[9], {"player": False, "ghosts": False, "hitboxes": False})
+        self.assertEqual(views[11], {"player": True, "ghosts": False, "hitboxes": False})
+
+    def test_view_state_survives_f3_off_and_on_and_keys_are_ignored_while_off(self):
+        keys = {0: [self.F3], 2: [self.K2], 4: [self.F3], 6: [self.K1, self.K3], 8: [self.F3]}
+        views, on = self.views_at(12, keys)
+        self.assertEqual((on[3], on[5], on[9]), (True, False, True))
+        self.assertEqual(views[3], {"player": True, "ghosts": False, "hitboxes": False})
+        self.assertEqual(views[9], {"player": True, "ghosts": False, "hitboxes": False})   # keys at 6 ignored
+
+    def test_hitbox_view_paints_red_dots_at_the_ghost_corners(self):
+        corners = [(0, 0), (26, 24), (26, 0), (0, 24)]
+
+        def dots(raw_keys):
+            seen = {}
+
+            def grab(k, ns):
+                if k == 5:    # the screen still holds frame 4, drawn from these ghost positions
+                    seen["px"] = [tuple(ns["screen"].get_at((ns[g + "x"] + dx, ns[g + "y"] + dy)))[:3]
+                                  for g in ("blinky", "pinky", "inky", "clyde") for dx, dy in corners]
+            play(6, raw_keys=raw_keys, on_frame=grab)
+            return seen["px"]
+        on, off = dots({0: [self.F3, self.K3]}), dots({0: [self.F3]})
+        self.assertEqual(on, [(255, 0, 0)] * 16)
+        self.assertNotIn((255, 0, 0), off)
+        self.assertNotIn((255, 0, 0), dots({}))
+
+    def test_ghost_labels_are_painted_only_while_the_ghosts_view_is_on(self):
+        def region(raw_keys):
+            seen = {}
+
+            def grab(k, ns):
+                if k == 5:
+                    x, y = ns["blinkyx"], ns["blinky" + "y"]
+                    text = debug_overlay.ghost_text("Blinky", x, y, ns["blinky_direction"])
+                    w, h = pygame.font.Font("freesansbold.ttf", debug_overlay.TEXT_SIZE).size(text)
+                    lx, ly = debug_overlay.label_pos(x, y, w, h, True)
+                    seen["px"] = [tuple(ns["screen"].get_at((i, j)))[:3]
+                                  for i in range(lx, lx + w) for j in range(ly, ly + h)]
+            play(6, raw_keys=raw_keys, on_frame=grab)
+            return seen["px"]
+        on = region({0: [self.F3]})
+        off = region({0: [self.F3, self.K2]})
+        self.assertGreater(on.count((255, 255, 255)), off.count((255, 255, 255)) + 20)
+
+    def test_no_view_combination_changes_gameplay_in_a_scripted_run(self):
+        presses = {3: [UP], 40: [LEFT], 70: [DOWN], 90: [RIGHT]}
+        releases = {5: [UP], 45: [LEFT], 75: [DOWN]}
+        plain = play(200, presses=presses, releases=releases)
+        for player in (False, True):
+            for ghosts in (False, True):
+                for hitboxes in (False, True):
+                    # views start at player ON, ghosts ON, hitboxes OFF: press a key to flip each one that differs
+                    flips = [k for k, want in ((self.K1, player), (self.K2, ghosts), (self.K3, hitboxes))
+                             if want != self.DEFAULTS[debug_overlay.VIEW_KEYS[k]]]
+                    stats = {}
+                    t = play(200, presses=presses, releases=releases,
+                             raw_keys={0: [self.F3], 1: flips}, stats=stats)
+                    self.assertEqual(plain, t, (player, ghosts, hitboxes))
+                    self.assertGreater(stats["overlay_draws"], 190)
+
+    def test_mashing_f3_and_number_keys_changes_nothing_in_long_random_play(self):
+        rng = random.Random(11)
+        presses, releases, raw = {}, {}, {}
+        for k in range(6000):
+            if rng.random() < 0.10:
+                presses.setdefault(k, []).append(rng.randrange(4))
+            if rng.random() < 0.08:
+                releases.setdefault(k, []).append(rng.randrange(4))
+            if rng.random() < 0.05:
+                raw.setdefault(k, []).append(rng.choice([self.F3, self.K1, self.K2, self.K3]))
+        plain = play(6000, presses=presses, releases=releases)
+        stats = {}
+        mashed = play(6000, presses=presses, releases=releases, raw_keys=raw, stats=stats)
+        self.assertEqual(plain, mashed)
+        self.assertGreater(stats["overlay_draws"], 100)
+        self.assertTrue(any(plain[k]["lives"] < plain[k - 1]["lives"] for k in range(1, len(plain))))
+        # also with everything switched on from the start
+        stats = {}
+        everything = play(6000, presses=presses, releases=releases,
+                          raw_keys={0: [self.F3], 1: [self.K3]}, stats=stats)
+        self.assertEqual(plain, everything)
+        self.assertGreater(stats["overlay_draws"], 900)
 
 
 if __name__ == "__main__":
