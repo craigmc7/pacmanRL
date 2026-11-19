@@ -28,14 +28,17 @@ WRAP_X = SCREEN_W - 75
 # Direction codes: 0 right, 1 left, 2 up, 3 down.
 
 
-def make_ghosts(board, rng=None):
-    """The four ghosts at their spawns, in id order: blinky, pinky, inky, clyde.
+def make_ghosts(board, rng=None, num_ghosts=4):
+    """The first `num_ghosts` (0..4) ghosts at their spawns, in id order: blinky, pinky, inky, clyde.
+
+    Ghosts never read each other, so leaving some out changes nothing for the rest (except
+    that the shared rng is then consumed less).
 
     All four share the one `rng` (a random.Random), as they used to share the global stream.
     """
     rng = rng if rng is not None else random.Random()
     return [Ghost(x, y, 2, False, id, direction, False, board, rng)
-            for id, (x, y, direction) in enumerate(SPAWNS)]
+            for id, (x, y, direction) in enumerate(SPAWNS[:num_ghosts])]
 
 
 def overlaps(ghost, center_x, center_y):

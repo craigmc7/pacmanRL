@@ -1,0 +1,36 @@
+"""Curriculum switches for the game logic (stage 6 of docs/rl-plan.md).
+
+WHY: learning the full game from scratch is hard, so the RL agent is taught in steps. Each
+step is the same Game with a few things switched off. The four curriculum stages are:
+
+  1. Reach the target   num_ghosts=0, pellets="single", power_pellets=False.
+                        One pellet is left on the maze; eating it wins. This teaches
+                        "navigate the maze to a goal" with nothing that can kill the agent.
+  2. Clear the pellets  num_ghosts=0 (pellets="all"). Same navigation, but it must plan a
+                        route that visits every pellet.
+  3. One ghost          num_ghosts=1. Now it must also avoid danger.
+  4. Full game          the defaults: 4 ghosts, 3 lives, power pellets, all pellets.
+
+"Reach the target" needs no new goal code: the single target is an ordinary pellet, so
+`pellets_left` starts at 1 and the existing win rule (win when the last pellet is eaten)
+fires when Pac-Man reaches it.
+
+The defaults reproduce the original game exactly (the golden traces prove it).
+"""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class GameConfig:
+    num_ghosts: int = 4          # 0..4; the first n of blinky, pinky, inky, clyde
+    lives: int = 3               # starting lives, >= 1
+    power_pellets: bool = True   # False: power pellets become normal pellets
+    pellets: str = "all"         # "all" or "single" (one randomly placed target pellet)
+
+    def __post_init__(self):
+        if not isinstance(self.num_ghosts, int) or not 0 <= self.num_ghosts <= 4:
+            raise ValueError(f"num_ghosts must be an int in 0..4, got {self.num_ghosts!r}")
+        if not isinstance(self.lives, int) or self.lives < 1:
+            raise ValueError(f"lives must be an int >= 1, got {self.lives!r}")
+        if self.pellets not in ("all", "single"):
+            raise ValueError(f"pellets must be 'all' or 'single', got {self.pellets!r}")

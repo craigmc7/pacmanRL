@@ -15,6 +15,7 @@ import random
 
 import movement
 from tiles import TILE_W, TILE_H, SCREEN_W
+from config import GameConfig
 from ghosts import VALID_PATH, make_ghosts, overlaps
 from player import Player
 
@@ -25,7 +26,9 @@ class Game:
     board you pass in and other Games built from it are never touched. `reset()` starts a
     fresh episode from the pristine copy."""
 
-    def __init__(self, board, seed=None):
+    def __init__(self, board, seed=None, config=None):
+        # config=None means the defaults: the full, original game (see config.py).
+        self.config = config if config is not None else GameConfig()
         self._pristine = copy.deepcopy(board)
         self.reset(seed)
 
@@ -37,9 +40,9 @@ class Game:
         # the global `random`. seed=None gives a different game every time.
         self.rng = random.Random(seed)
         # Ghosts hold a reference to the maze, so they are rebuilt on the NEW self.level.
-        self.ghosts = make_ghosts(self.level, self.rng)
+        self.ghosts = make_ghosts(self.level, self.rng, self.config.num_ghosts)
         self.score = 0
-        self.lives = 3
+        self.lives = self.config.lives
         self.power = False
         self.powertimer = 0
         self.ghostspeed = 2          # speed given to every ghost at the start of each frame
@@ -48,8 +51,33 @@ class Game:
         self.died = False            # True for the frame in which Pac-Man lost a life
         self.game_over = False       # terminal: set in the very frame lives reaches 0
         self.won = False             # terminal: set in the very frame the last pellet is eaten
+        self._apply_curriculum()
         # Pellets (7) and power pellets (8) still on the maze; reaching 0 wins.
         self.pellets_left = sum(tile in (7, 8) for row in self.level for tile in row)
+
+    def _apply_curriculum(self):
+        """Edit the level COPY per self.config (never the pristine copy or the caller's board).
+
+        Edits are IN PLACE: the ghosts already hold a reference to self.level."""
+        if not self.config.power_pellets:
+            # Still a pellet to eat (so "clear the maze" is unchanged), but worth 10 and no
+            # power: pellet_score only starts power for scores above 10.
+            for row in self.level:
+                row[:] = [7 if t == 8 else t for t in row]
+        if self.config.pellets == "single":
+            # Keep one pellet as the target; the rest of the maze is cleared. The rng is drawn
+            # here, AFTER make_ghosts and only in this mode, so default games keep the same
+            # random stream. The start tile is excluded so the episode cannot win at frame 0.
+            start = (self.player.x // TILE_W, self.player.y // TILE_H)
+            tiles = [(c, r) for r, row in enumerate(self.level) for c, t in enumerate(row)
+                     if t in (7, 8) and (c, r) != start]
+            target = self.rng.choice(tiles)
+            for row in self.level:
+                row[:] = [0 if t in (7, 8) else t for t in row]
+            self.level[target[1]][target[0]] = 7
+            self.target = target
+        else:
+            self.target = None
 
     def pellet_score(self, center_x, center_y):
         """Eat the pellet on the tile under (center_x, center_y): 10 / 50 points, or 0."""
