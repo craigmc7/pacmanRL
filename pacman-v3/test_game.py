@@ -52,11 +52,15 @@ class Seeding(unittest.TestCase):
         expected = self.run_ticks(self.new(4), 600)
         g = self.new(4)
         out = []
-        for _ in range(600):
-            random.random()
-            random.seed(99)
-            g.tick([])
-            out.append(ghost_positions(g))
+        saved = random.getstate()        # do not leak seed(99) into other tests
+        try:
+            for _ in range(600):
+                random.random()
+                random.seed(99)
+                g.tick([])
+                out.append(ghost_positions(g))
+        finally:
+            random.setstate(saved)
         self.assertEqual(out, expected)
 
 
@@ -270,19 +274,34 @@ class Winning(unittest.TestCase):
             g.tick([2])
         self.assertEqual((g.player.x, g.player.y, g.score, g.powertimer, ghost_positions(g)), before)
 
-    def test_a_fatal_hit_on_the_last_pellet_frame_is_a_death_not_a_win(self):
+    def last_pellet_frame_with_ghost_on_top(self, lives):
         g = self.one_pellet_left()
+        g.lives = lives
         for _ in range(40):
             probe = copy.deepcopy(g)
             probe.tick()
             if probe.won:
-                break                    # the NEXT tick of g eats the last pellet
+                break
             g.tick()
         else:
             self.fail("never reached the last pellet")
-        g.ghosts[0].x, g.ghosts[0].y = g.player.x, g.player.y   # ...but a ghost is on top of him
+        g.ghosts[0].x, g.ghosts[0].y = g.player.x, g.player.y
         g.tick()
+        return g
+
+    def test_a_non_fatal_death_on_the_last_pellet_frame_still_wins(self):
+        g = self.last_pellet_frame_with_ghost_on_top(lives=3)
         self.assertTrue(g.died)
+        self.assertEqual(g.lives, 2)
+        self.assertTrue(g.won)
+        self.assertFalse(g.game_over)
+        before = (g.player.x, g.player.y, g.lives, ghost_positions(g))
+        g.tick()
+        self.assertEqual((g.player.x, g.player.y, g.lives, ghost_positions(g)), before)
+
+    def test_fatal_death_on_the_last_pellet_frame_is_game_over_not_a_win(self):
+        g = self.last_pellet_frame_with_ghost_on_top(lives=1)
+        self.assertTrue(g.game_over)
         self.assertFalse(g.won)
 
     def test_reset_clears_won_and_restores_the_pellet_count(self):

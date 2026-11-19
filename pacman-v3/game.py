@@ -144,6 +144,8 @@ class Game:
             self.ghostspeed = 2
             if self.lives == 0:
                 self.game_over = True      # same frame as the fatal hit; lives never goes below 0
+            elif self.pellets_left == 0:
+                self.won = True            # non-fatal death on the last-pellet frame: still a win
             # Return here: the rest of the frame (the powertimer tick) is skipped.
             return
         if 0 < temp_score <= 10:
@@ -154,8 +156,8 @@ class Game:
             self.ghostspeed = 2
             self.power = False
             self.powertimer = 0
-        # Win check comes LAST, after the death handling above (which returns early): if
-        # Pac-Man eats the final pellet in the same frame a ghost kills him, it is a death
-        # (and a game over if it was his last life), never a win.
+        # Eating the last pellet wins in that very frame. The death branch above returns early,
+        # so it sets won itself: a NON-fatal death on that frame still wins (died is also True);
+        # a FATAL one (game over) never does. This check covers the frames without a death.
         if self.pellets_left == 0:
             self.won = True
