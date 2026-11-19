@@ -1,6 +1,1 @@
-matplotlib
 pygame
-numpy
-torch
-IPython
-#must manually install a non cpu version if you want to train using cuda (gpu)
