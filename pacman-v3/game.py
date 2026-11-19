@@ -10,6 +10,7 @@ This is a straight move of the old loop body: the ORDER of steps inside tick() m
 ghosts share one random number stream, Pinky reads Pac-Man's direction before this frame's
 key presses, ...) and the golden traces (test_golden_trace.py) prove it did not change.
 """
+import copy
 import random
 
 import movement
@@ -19,16 +20,24 @@ from player import Player
 
 
 class Game:
-    """`board` is the maze (board[row][col]). It is passed in and MUTATED (pellets are eaten
-    out of it), as the old script did; stage 3 will make each Game work on its own copy."""
+    """`board` is the maze (board[row][col]). The Game keeps a pristine deep copy of it and
+    plays on ANOTHER copy (`self.level`), so pellets are eaten out of `self.level` only: the
+    board you pass in and other Games built from it are never touched. `reset()` starts a
+    fresh episode from the pristine copy."""
 
     def __init__(self, board, seed=None):
-        self.level = board
+        self._pristine = copy.deepcopy(board)
+        self.reset(seed)
+
+    def reset(self, seed=None):
+        """Back to the state of a brand-new Game. seed=None draws a fresh random seed."""
+        self.level = copy.deepcopy(self._pristine)
         self.player = Player()
         # One private random stream for all ghosts: same seed, same game, whatever else uses
         # the global `random`. seed=None gives a different game every time.
         self.rng = random.Random(seed)
-        self.ghosts = make_ghosts(board, self.rng)
+        # Ghosts hold a reference to the maze, so they are rebuilt on the NEW self.level.
+        self.ghosts = make_ghosts(self.level, self.rng)
         self.score = 0
         self.lives = 3
         self.power = False

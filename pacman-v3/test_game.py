@@ -138,5 +138,63 @@ class GameTick(unittest.TestCase):
         self.assertEqual((g.player.direction, g.player.x), (1, 362))
 
 
+class OwnMazeAndReset(unittest.TestCase):
+    def play(self, g, n):
+        for _ in range(n):
+            g.tick()
+
+    def snapshot(self, g):
+        return (ghost_positions(g), (g.player.x, g.player.y, g.player.direction), g.score)
+
+    def test_passed_board_is_not_mutated(self):
+        original = copy.deepcopy(boards)
+        g = Game(boards, seed=0)
+        self.play(g, 60)
+        self.assertGreater(g.score, 0)
+        self.assertEqual(boards, original)
+        self.assertIsNot(g.level, boards)
+
+    def test_two_games_from_one_board_are_independent(self):
+        a, b = Game(boards, seed=0), Game(boards, seed=0)
+        self.play(a, 60)
+        self.assertGreater(a.score, 0)
+        self.assertEqual(b.level, boards)
+        self.assertNotEqual(a.level, b.level)
+
+    def test_reset_matches_a_brand_new_game(self):
+        g = Game(boards, seed=1)
+        self.play(g, 300)
+        g.reset(seed=7)
+        fresh = Game(boards, seed=7)
+        self.assertEqual(self.snapshot(g), self.snapshot(fresh))
+        for _ in range(300):
+            g.tick()
+            fresh.tick()
+            self.assertEqual(self.snapshot(g), self.snapshot(fresh))
+
+    def test_reset_restores_everything(self):
+        g = Game(boards, seed=0)
+        self.play(g, 60)
+        g.lives, g.power, g.powertimer, g.ghostspeed = 1, True, 50, 1
+        g.numGhostsEaten, g.died, g.game_over = 2, True, True
+        g.reset(seed=0)
+        self.assertEqual(g.level, boards)
+        self.assertEqual((g.score, g.lives, g.power, g.powertimer, g.ghostspeed), (0, 3, False, 0, 2))
+        self.assertEqual((g.numGhostsEaten, g.pelletsEaten, g.died, g.game_over), (0, 0, False, False))
+        self.assertEqual((g.player.x, g.player.y), (364, 552))
+        self.assertEqual([(gh.x, gh.y) for gh in g.ghosts], [(x, y) for x, y, _ in SPAWNS])
+        for gh in g.ghosts:
+            self.assertIs(gh.board, g.level)
+
+    def test_same_seed_twice_via_reset_is_identical(self):
+        g = Game(boards, seed=0)
+        runs = []
+        for _ in range(2):
+            g.reset(seed=3)
+            self.play(g, 400)
+            runs.append(self.snapshot(g))
+        self.assertEqual(runs[0], runs[1])
+
+
 if __name__ == "__main__":
     unittest.main()
