@@ -1,16 +1,14 @@
 from board import boards
 import pygame
 import math
-import collections
-import random
-import time
 
 # Turning rules live in movement.py / tiles.py so they can be unit-tested
 # (this file starts the game loop on import, so nothing here can be).
 from movement import press, step
 from tiles import RIGHT, LEFT, UP, DOWN
 import debug_overlay
-from ghosts import Ghost
+from ghosts import VALID_PATH, make_ghosts, overlaps
+from player import Player
 
 pygame.init()
 
@@ -35,22 +33,17 @@ for i in range(1,3):
 ghost_images = []
 for i in range(1,7):
     ghost_images.append(pygame.transform.scale(pygame.image.load(f'pacman-v3/assets/ghost_images/{i}.png'),(25,23)))
-direction=0
 counter=0
 
-# Pac-Man starts exactly centred in tile column 14 / row 23 (it used to be
-# x=355, 9 px short of centre). Being centred on the grid is what lets him
-# land on every tile centre later, which is where turns are performed.
-player_x = 364
-player_y = 552
-# A turn the player has asked for and that will be taken at the next tile
-# centre (None = nothing queued). See movement.py.
-queued_turn = None
+# Pac-Man's state (x, y, direction, queued_turn) lives in player.py. He starts exactly
+# centred in tile column 14 / row 23 (it used to be x=355, 9 px short of centre). Being
+# centred on the grid is what lets him land on every tile centre later, which is where
+# turns are performed.
+player = Player()
 # Debug overlay (debug_overlay.py), toggled with F3. Off by default.
 debug_on = False
 # Which debug views are shown while it is on; keys 1/2/3 flip them (debug_overlay.VIEW_KEYS).
 debug_views = dict(debug_overlay.DEFAULT_VIEWS)
-valid_path = [0,7,8,'*']
 
 # arrow key -> direction code (0 right, 1 left, 2 up, 3 down)
 KEY_TO_DIRECTION = {
@@ -66,38 +59,16 @@ score = 0
 numGhostsEaten = 0
 pelletsEaten = 0
 
-#Ghost Data
+#Ghost Data: the four ghosts (blinky, pinky, inky, clyde) live on, with their state, in this list.
 ghostspeed=2
-#blinky
-blinky_box=False
-blinkydead=False
-blinkyx=338
-blinkyy=264
-blinky_direction=0
-#pinky
-pinky_box=False
-pinkydead=False
-pinkyx=338
-pinkyy=312
-pinky_direction=2
-#inky
-inky_box=False
-inkydead=False
-inkyx=364
-inkyy=312
-inky_direction=2
-#clyde
-clyde_box=False
-clydedead=False
-clydex=364
-clydey=336
-clyde_direction=2
+ghosts = make_ghosts(level)
+GHOST_NAMES = ("Blinky", "Pinky", "Inky", "Clyde")
 
-targets = [(player_x,player_y),(player_x,player_y),(player_x,player_y),(player_x,player_y)]
+targets = [(player.x,player.y),(player.x,player.y),(player.x,player.y),(player.x,player.y)]
 
 #environment functions
 def get_player_pos():
-    return [player_x,player_y]
+    return [player.x,player.y]
 
 def draw_ghost(ghost, power):
     # Which sprite: eaten ghosts are eyes (5), frightened ones blue (4) unless they have
@@ -139,14 +110,14 @@ def draw_score(score):
     screen.blit(text, [10,760])
 
 def draw_player():
-    if direction == 0:
-        screen.blit(player_images[counter//5], (player_x,player_y))
-    elif direction == 1:
-        screen.blit(pygame.transform.flip(player_images[counter//5],True,False), (player_x,player_y))
-    elif direction == 2:
-        screen.blit(pygame.transform.rotate(player_images[counter//5],90), (player_x,player_y))
-    elif direction == 3:
-        screen.blit(pygame.transform.rotate(player_images[counter//5],270), (player_x,player_y))
+    if player.direction == 0:
+        screen.blit(player_images[counter//5], (player.x,player.y))
+    elif player.direction == 1:
+        screen.blit(pygame.transform.flip(player_images[counter//5],True,False), (player.x,player.y))
+    elif player.direction == 2:
+        screen.blit(pygame.transform.rotate(player_images[counter//5],90), (player.x,player.y))
+    elif player.direction == 3:
+        screen.blit(pygame.transform.rotate(player_images[counter//5],270), (player.x,player.y))
 
 def pelletScore(centerx,centery):
     scor=0
@@ -162,38 +133,11 @@ def pelletScore(centerx,centery):
     return scor
 
 def lifeLost():
-    global queued_turn
-    queued_turn = None      # a turn queued before dying must not survive the respawn
-    #Ghost Data
-    ghostspeed=2
-    #blinky
-    blinky_box=False
-    blinkydead=False
-    blinkyx=338
-    blinkyy=264
-    blinky_direction=0
-    #pinky
-    pinky_box=False
-    pinkydead=False
-    pinkyx=338
-    pinkyy=312
-    pinky_direction=2
-    #inky
-    inky_box=False
-    inkydead=False
-    inkyx=364
-    inkyy=312
-    inky_direction=2
-    #clyde
-    clyde_box=False
-    clydedead=False
-    clydex=364
-    clydey=336
-    clyde_direction=2
-    player_x = 364
-    player_y = 552
-    direction=0
-    return ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,False,0
+    # Back to the start: Pac-Man and all four ghosts (each ghost's spawn is in ghosts.py).
+    # The caller also sets power False and ghostspeed 2 (they are globals of this script).
+    player.reset()      # also drops a queued turn: it must not survive the respawn
+    for ghost in ghosts:
+        ghost.reset()
 
 run=True
 while run:
@@ -210,25 +154,25 @@ while run:
     draw_player()
     draw_score(score)
     tempScore=0
-    center_x=math.floor(player_x + .5*(width-30)//28)
-    center_y=math.floor(player_y + .5*(height-50)//31)
-    blinky = Ghost(blinkyx,blinkyy,ghostspeed,blinkydead,0,blinky_direction,blinky_box,level)
-    pinky = Ghost(pinkyx,pinkyy,ghostspeed,pinkydead,1,pinky_direction,pinky_box,level)
-    inky = Ghost(inkyx,inkyy,ghostspeed,inkydead,2,inky_direction,inky_box,level)
-    clyde = Ghost(clydex,clydey,ghostspeed,clydedead,3,clyde_direction,clyde_box,level)
-    ghosts = [blinky, pinky, inky, clyde]
+    center_x=math.floor(player.x + .5*(width-30)//28)
+    center_y=math.floor(player.y + .5*(height-50)//31)
+    # The ghosts persist between frames, but each frame starts by refreshing what the old
+    # code recomputed when it re-created them: speed (the global), centre, cage flag, open turns.
+    for ghost in ghosts:
+        ghost.speed = ghostspeed
+        ghost.refresh()
     # Drawn here (as the old Ghost.__init__ did): at their start-of-frame position and with
     # the power flag as it was before this frame's pellet.
     for ghost in ghosts:
         draw_ghost(ghost, power)
     # Move each ghost in turn (order matters: they share the random number stream).
-    # The chosen directions are kept in the per-ghost variables the rest of the loop uses.
-    blinky_direction, pinky_direction, inky_direction, clyde_direction = [
-        ghost.update(center_x, center_y, direction) for ghost in ghosts]
-    if player_x < 0:
-        player_x = width-75
-    if player_x >width-75:
-        player_x = 0
+    # The returned direction is kept (dead_move can return one without setting it).
+    for ghost in ghosts:
+        ghost.direction = ghost.update(center_x, center_y, player.direction)
+    if player.x < 0:
+        player.x = width-75
+    if player.x >width-75:
+        player.x = 0
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             run=False
@@ -237,8 +181,8 @@ while run:
             # queues a turn for the next junction, or cancels a queued turn.
             # The rules are in movement.press.
             if event.key in KEY_TO_DIRECTION:
-                direction, queued_turn = press(player_x, player_y, direction, queued_turn,
-                                               KEY_TO_DIRECTION[event.key], level, valid_path)
+                player.direction, player.queued_turn = press(player.x, player.y, player.direction, player.queued_turn,
+                                                             KEY_TO_DIRECTION[event.key], level, VALID_PATH)
             if event.key == pygame.K_F3:
                 # One toggle per press (KEYDOWN, not polling). F3 is not an
                 # arrow key, so it never reaches press().
@@ -250,70 +194,43 @@ while run:
 
     # Move 2 px (glides as before). A queued turn is taken only when he is
     # centred in a tile; if a wall is dead ahead he waits there. See movement.step.
-    player_x, player_y, direction, queued_turn, moved = step(
-        player_x, player_y, direction, queued_turn, level, valid_path)
+    player.x, player.y, player.direction, player.queued_turn, moved = step(
+        player.x, player.y, player.direction, player.queued_turn, level, VALID_PATH)
     if moved:
         tempScore = pelletScore(center_x,center_y)
         score+=tempScore
     if tempScore > 10:
         power=True
-        blinky.box=False
-        pinky.box=False
-        inky.box=False
-        clyde.box=False
+        for ghost in ghosts:
+            ghost.box=False
         powertimer=0
         numGhostsEaten = 0
         ghostspeed=1
-    if power:
-        if not blinky.box:
-            if (center_x-15 <=blinky.centerx and center_x+15 >=blinky.centerx) and (center_y-15 <=blinky.centery and center_y+15 >=blinky.centery) and not(blinky.box):
-                blinky.dead=True
-        else:
-            if (center_x-15 <=blinky.centerx and center_x+15 >=blinky.centerx) and (center_y-15 <=blinky.centery and center_y+15 >=blinky.centery):
-                lives-=1
-                ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
-                continue
-        if not(pinky.box):
-            if (center_x-15 <=pinky.centerx and center_x+15 >=pinky.centerx) and (center_y-15 <=pinky.centery and center_y+15 >=pinky.centery) and not(pinky.box):
-                pinky.dead=True
-        else:
-            if (center_x-15 <=pinky.centerx and center_x+15 >=pinky.centerx) and (center_y-15 <=pinky.centery and center_y+15 >=pinky.centery):
-                lives-=1
-                ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
-                continue
-        if not(inky.box):
-            if (center_x-15 <=inky.centerx and center_x+15 >=inky.centerx) and (center_y-15 <=inky.centery and center_y+15 >=inky.centery) and not(inky.box):
-                inky.dead=True
-        else:
-            if (center_x-15 <=inky.centerx and center_x+15 >=inky.centerx) and (center_y-15 <=inky.centery and center_y+15 >=inky.centery):
-                lives-=1
-                ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
-                continue
-        if not(clyde.box):
-            if (center_x-15 <=clyde.centerx and center_x+15 >=clyde.centerx) and (center_y-15 <=clyde.centery and center_y+15 >=clyde.centery) and not(clyde.box):
-                clyde.dead=True
-        else:
-            if (center_x-15 <=clyde.centerx and center_x+15 >=clyde.centerx) and (center_y-15 <=clyde.centery and center_y+15 >=clyde.centery):
-                lives-=1
-                ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
-                continue
-    else:
-        if (center_x-15 <=blinky.centerx and center_x+15 >=blinky.centerx) and (center_y-15 <=blinky.centery and center_y+15 >=blinky.centery):
-            lives-=1
-            ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
-            continue
-        if (center_x-15 <=pinky.centerx and center_x+15 >=pinky.centerx) and (center_y-15 <=pinky.centery and center_y+15 >=pinky.centery):
-            lives-=1
-            ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
-            continue
-        if (center_x-15 <=inky.centerx and center_x+15 >=inky.centerx) and (center_y-15 <=inky.centery and center_y+15 >=inky.centery):
-            lives-=1
-            ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
-            continue
-        if (center_x-15 <=clyde.centerx and center_x+15 >=clyde.centerx) and (center_y-15 <=clyde.centery and center_y+15 >=clyde.centery):
-            lives-=1
-            ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
-            continue
+    # Ghost collisions, in blinky, pinky, inky, clyde order. The first lethal one wins.
+    died = False
+    for ghost in ghosts:
+        hit = overlaps(ghost, center_x, center_y)
+        if power:
+            if not ghost.box:
+                if hit:
+                    ghost.dead=True      # frightened and out of the cage: eaten
+            elif hit:
+                died = True              # revived ghosts (box) are dangerous even during power
+                break
+        elif hit:
+            died = True                  # no power: any touch is lethal (dead ghosts included)
+            break
+    if died:
+        lives-=1
+        lifeLost()
+        # Quirks kept from the old code on purpose (golden traces depend on them):
+        # the old code returned `powerTimer` (capital T), a typo for `powertimer`, so
+        # powertimer is NOT reset on death; power and ghostspeed are.
+        power=False
+        ghostspeed=2
+        # `continue` skips the rest of the frame: the lives==0 check, the lives
+        # drawing and the powertimer tick (game over is noticed one frame later).
+        continue
     if lives==0:
         run=False
         continue
@@ -331,22 +248,6 @@ while run:
         ghostspeed=2
         power=False
         powertimer=0
-    blinkydead=blinky.dead
-    blinkyx=blinky.x
-    blinkyy=blinky.y
-    blinky_box=blinky.box
-    pinkydead=pinky.dead
-    pinkyx=pinky.x
-    pinkyy=pinky.y
-    pinky_box=pinky.box
-    inkydead=inky.dead
-    inkyx=inky.x
-    inkyy=inky.y
-    inky_box=inky.box
-    clydedead=clyde.dead
-    clydex=clyde.x
-    clydey=clyde.y
-    clyde_box=clyde.box
 
     '''pelletsVis=False
     for i in boards:
@@ -355,14 +256,11 @@ while run:
             break
     if not pelletsVis:
         boards = initBoard.copy()
-        ghostspeed,blinky_box,blinkydead,blinkyx,blinkyy,blinky_direction,pinky_box,pinkyx,pinkydead,pinkyy,pinky_direction,inky_box,inkydead,inkyx,inkyy,inky_direction,clyde_box,clydedead,clydex,clydey,clyde_direction,player_x,player_y,direction,power,powerTimer=lifeLost()
+        lifeLost()
     '''
 
     if debug_on:
-        debug_overlay.draw(screen, debug_views, (player_x, player_y, direction, queued_turn),
-                           [("Blinky", blinkyx, blinkyy, blinky_direction),
-                            ("Pinky", pinkyx, pinkyy, pinky_direction),
-                            ("Inky", inkyx, inkyy, inky_direction),
-                            ("Clyde", clydex, clydey, clyde_direction)])
+        debug_overlay.draw(screen, debug_views, (player.x, player.y, player.direction, player.queued_turn),
+                           [(name, ghost.x, ghost.y, ghost.direction) for name, ghost in zip(GHOST_NAMES, ghosts)])
     pygame.display.flip()
 pygame.quit()

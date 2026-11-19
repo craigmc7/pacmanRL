@@ -20,10 +20,27 @@ from tiles import SCREEN_W, COLS, ROWS, TILE_W, TILE_H
 # Tiles a ghost may walk on. Same list as `valid_path` in pacmanGame.py.
 VALID_PATH = [0, 7, 8, '*']
 
+# Where each ghost starts and restarts: (x, y, direction), indexed by ghost id.
+SPAWNS = [(338, 264, 0), (338, 312, 2), (364, 312, 2), (364, 336, 2)]
+
 # Pixel position past which a ghost wraps to the other side of the screen.
 WRAP_X = SCREEN_W - 75
 
 # Direction codes: 0 right, 1 left, 2 up, 3 down.
+
+
+def make_ghosts(board):
+    """The four ghosts at their spawns, in id order: blinky, pinky, inky, clyde."""
+    return [Ghost(x, y, 2, False, id, direction, False, board)
+            for id, (x, y, direction) in enumerate(SPAWNS)]
+
+
+def overlaps(ghost, center_x, center_y):
+    """True if the ghost touches Pac-Man (centre at center_x, center_y): both centres within 15 px.
+
+    Uses the ghost's centre as of the start of the frame (see Ghost.refresh).
+    """
+    return (center_x-15 <= ghost.centerx <= center_x+15) and (center_y-15 <= ghost.centery <= center_y+15)
 
 
 def bfs(grid, start, end):
@@ -55,15 +72,32 @@ class Ghost:
         self.board = board
         self.x = ghostx
         self.y = ghosty
-        self.centerx = self.x+12
-        self.centery = self.y+11
-        self.spawn = self.check_spawn()
         self.speed = speed
         self.dead = dead
         self.id = id
         self.box = box
-        self.turns = self.check_collisions()
         self.direction = direction
+        self.refresh()
+
+    def refresh(self):
+        """Recompute what depends on the position: centre, cage flag, open turns.
+
+        The game calls this at the start of every frame (the ghosts used to be
+        re-created each frame, which did exactly this). The centre is taken
+        BEFORE check_collisions wraps x, and is not updated while the ghost
+        moves: both are old quirks the golden traces depend on.
+        """
+        self.centerx = self.x+12
+        self.centery = self.y+11
+        self.spawn = self.check_spawn()
+        self.turns = self.check_collisions()
+
+    def reset(self):
+        """Back to this ghost's spawn (after Pac-Man loses a life): alive, in the cage, speed 2."""
+        self.x, self.y, self.direction = SPAWNS[self.id]
+        self.dead = False
+        self.box = False
+        self.speed = 2
 
     def check_collisions(self):
         """Which of the four directions are open from here: [right, left, up, down]."""

@@ -6,7 +6,7 @@ import copy
 import unittest
 
 from board import boards
-from ghosts import Ghost, bfs
+from ghosts import Ghost, bfs, make_ghosts, overlaps
 from tiles import TILE_W, TILE_H
 
 
@@ -86,6 +86,40 @@ class Update(unittest.TestCase):
         g = make(338, 264, box=True, speed=1)
         g.update(364, 552, 0)
         self.assertEqual(g.speed, 2)
+
+
+class ResetAndHelpers(unittest.TestCase):
+    SPAWNS = [(338, 264, 0), (338, 312, 2), (364, 312, 2), (364, 336, 2)]
+
+    def test_make_ghosts_places_all_four_at_their_spawns(self):
+        ghosts = make_ghosts(copy.deepcopy(boards))
+        self.assertEqual([g.id for g in ghosts], [0, 1, 2, 3])
+        self.assertEqual([(g.x, g.y, g.direction) for g in ghosts], self.SPAWNS)
+        for g in ghosts:
+            self.assertEqual((g.dead, g.box, g.speed), (False, False, 2))
+
+    def test_reset_restores_each_ghosts_spawn_and_clears_flags(self):
+        for id, spawn in enumerate(self.SPAWNS):
+            g = make(100, 100, id=id, direction=1, dead=True, box=True, speed=3)
+            g.reset()
+            self.assertEqual((g.x, g.y, g.direction), spawn)
+            self.assertEqual((g.dead, g.box, g.speed), (False, False, 2))
+
+    def test_refresh_recomputes_centre_cage_flag_and_turns(self):
+        g = make(338, 264)
+        g.x, g.y = 338, 312               # moved into the cage area
+        self.assertEqual((g.centerx, g.centery), (350, 275))   # still the old centre
+        g.refresh()
+        self.assertEqual((g.centerx, g.centery), (350, 323))
+        self.assertTrue(g.spawn)
+
+    def test_overlaps_is_a_15_px_box_around_pacmans_centre_inclusive(self):
+        g = make(338, 264)                # centre (350, 275)
+        self.assertTrue(overlaps(g, 350, 275))
+        self.assertTrue(overlaps(g, 365, 290))
+        self.assertTrue(overlaps(g, 335, 260))
+        self.assertFalse(overlaps(g, 366, 275))
+        self.assertFalse(overlaps(g, 350, 291))
 
 
 if __name__ == "__main__":
