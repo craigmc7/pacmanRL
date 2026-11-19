@@ -28,7 +28,7 @@ Three concepts:
                       happen when he arrives at that tile's centre, so that is
                       the tile we must check the turn against.
 
-Nothing here is used by the game loop yet. Later commits wire it in.
+These helpers are used by movement.py, which game.py calls once per frame.
 """
 
 # --- Constants that mirror pacmanGame.py ------------------------------------

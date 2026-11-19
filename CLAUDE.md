@@ -24,8 +24,10 @@ tracked there). Read it before starting RL-related work.
 messages that teach. Clear beats clever.
 
 ## Layout (`pacman-v3/`)
-- `pacmanGame.py`: the whole game, one procedural script. **It starts its loop on import**,
-  so it cannot be unit-tested directly (the plan's stage 2 will change this).
+- `pacmanGame.py`: thin pygame front-end (window, drawing, events, clock). **It starts its
+  loop on import**, so it is only tested via `test_game_play.py`.
+- `game.py`: `Game` owns all logic state; `tick(presses)` runs one frame. No pygame.
+- `ghosts.py`: ghost data + AI (no pygame). `player.py`: Pac-Man's state.
 - `tiles.py`: pure tile/pixel helpers (true tile, next decision tile, can_turn).
 - `movement.py`: pure turning rules: `press` (persistent turn queue, late-turn forgiveness),
   `step`, `CORNER_TOLERANCE`.
@@ -43,6 +45,8 @@ python pacman-v3/pacmanGame.py          # play
 python pacman-v3/test_tiles.py          # unit tests, plain unittest, nothing to install
 python pacman-v3/test_movement.py
 python pacman-v3/test_debug_overlay.py
+python pacman-v3/test_ghosts.py         # also test_player.py, test_game.py (Game.tick, no pygame)
+python pacman-v3/test_golden_trace.py   # seeded full-game runs vs golden/traces.json (~2 s)
 python pacman-v3/test_game_play.py      # plays the REAL game headless with scripted keys (~30 s)
 ```
 `test_game_play.py` fakes the clock and event queue, records per-frame snapshots (player and

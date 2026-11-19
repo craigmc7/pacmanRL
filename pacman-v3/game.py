@@ -1,0 +1,137 @@
+"""The game's logic for one frame, with no drawing and no pygame.
+
+Why this exists (stage 2 of docs/rl-plan.md): pacmanGame.py used to mix drawing and logic
+in one loop that starts on import, so none of it could be tested or run without a window.
+Now `Game` owns ALL the state (Pac-Man, ghosts, maze, score, lives, power) and
+`Game.tick()` runs exactly one frame of logic. pacmanGame.py just reads events, calls
+tick(), and draws what the Game holds. An RL environment can later call tick() directly.
+
+This is a straight move of the old loop body: the ORDER of steps inside tick() matters (the
+ghosts share one random number stream, Pinky reads Pac-Man's direction before this frame's
+key presses, ...) and the golden traces (test_golden_trace.py) prove it did not change.
+"""
+import movement
+from tiles import TILE_W, TILE_H, SCREEN_W
+from ghosts import VALID_PATH, make_ghosts, overlaps
+from player import Player
+
+
+class Game:
+    """`board` is the maze (board[row][col]). It is passed in and MUTATED (pellets are eaten
+    out of it), as the old script did; stage 3 will make each Game work on its own copy."""
+
+    def __init__(self, board):
+        self.level = board
+        self.player = Player()
+        self.ghosts = make_ghosts(board)
+        self.score = 0
+        self.lives = 3
+        self.power = False
+        self.powertimer = 0
+        self.ghostspeed = 2          # speed given to every ghost at the start of each frame
+        self.numGhostsEaten = 0
+        self.pelletsEaten = 0
+        self.died = False            # True for the frame in which Pac-Man lost a life
+        self.game_over = False       # set when lives hit 0 (one frame after the fatal frame)
+
+    def pellet_score(self, center_x, center_y):
+        """Eat the pellet on the tile under (center_x, center_y): 10 / 50 points, or 0."""
+        scor = 0
+        row, col = center_y // TILE_H, center_x // TILE_W
+        tile = self.level[row][col]
+        if tile == 7:
+            self.level[row][col] = 0
+            scor += 10
+        if tile == 8:
+            self.level[row][col] = 0
+            scor += 50
+        return scor
+
+    def life_lost(self):
+        """Back to the start: Pac-Man and all four ghosts (each ghost's spawn is in ghosts.py)."""
+        self.player.reset()     # also drops a queued turn: it must not survive the respawn
+        for ghost in self.ghosts:
+            ghost.reset()
+
+    def tick(self, presses=()):
+        """Run one frame. `presses` are the arrow-key presses of this frame, as direction
+        codes (0 right, 1 left, 2 up, 3 down), in order."""
+        player = self.player
+        temp_score = 0
+        # Pac-Man's centre as of the start of the frame (x+13, y+12).
+        center_x = player.x + (TILE_W // 2)
+        center_y = player.y + (TILE_H // 2)
+        # The ghosts persist between frames, but each frame starts by refreshing what the old
+        # code recomputed when it re-created them: speed, centre, cage flag, open turns.
+        for ghost in self.ghosts:
+            ghost.speed = self.ghostspeed
+            ghost.refresh()
+        # Move each ghost in turn (order matters: they share the random number stream).
+        # The returned direction is kept (dead_move can return one without setting it).
+        for ghost in self.ghosts:
+            ghost.direction = ghost.update(center_x, center_y, player.direction)
+        if player.x < 0:
+            player.x = SCREEN_W - 75
+        if player.x > SCREEN_W - 75:
+            player.x = 0
+        # Key presses come AFTER the ghosts moved: Pinky reads player.direction above, so it
+        # must still be the direction from before this frame's presses. An arrow key press
+        # either changes direction now (reverse), queues a turn for the next junction, or
+        # cancels a queued turn. The rules are in movement.press.
+        for direction in presses:
+            player.direction, player.queued_turn = movement.press(
+                player.x, player.y, player.direction, player.queued_turn,
+                direction, self.level, VALID_PATH)
+        # Move 2 px (glides as before). A queued turn is taken only when he is
+        # centred in a tile; if a wall is dead ahead he waits there. See movement.step.
+        player.x, player.y, player.direction, player.queued_turn, moved = movement.step(
+            player.x, player.y, player.direction, player.queued_turn, self.level, VALID_PATH)
+        if moved:
+            temp_score = self.pellet_score(center_x, center_y)
+            self.score += temp_score
+        if temp_score > 10:
+            self.power = True
+            for ghost in self.ghosts:
+                ghost.box = False
+            self.powertimer = 0
+            self.numGhostsEaten = 0
+            self.ghostspeed = 1
+        # Ghost collisions, in blinky, pinky, inky, clyde order. The first lethal one wins.
+        died = False
+        for ghost in self.ghosts:
+            hit = overlaps(ghost, center_x, center_y)
+            if self.power:
+                if not ghost.box:
+                    if hit:
+                        ghost.dead = True      # frightened and out of the cage: eaten
+                elif hit:
+                    died = True                # revived ghosts (box) are dangerous even during power
+                    break
+            elif hit:
+                died = True                    # no power: any touch is lethal (dead ghosts included)
+                break
+        self.died = died
+        if died:
+            self.lives -= 1
+            self.life_lost()
+            # Quirks kept from the old code on purpose (golden traces depend on them):
+            # the old code returned `powerTimer` (capital T), a typo for `powertimer`, so
+            # powertimer is NOT reset on death; power and ghostspeed are.
+            self.power = False
+            self.ghostspeed = 2
+            # Return here: the rest of the frame (the lives==0 check and the powertimer
+            # tick) is skipped, so game over is noticed one frame later.
+            return
+        if self.lives == 0:
+            self.game_over = True
+            return
+        if 0 < temp_score <= 10:
+            self.pelletsEaten += 1
+        if self.powertimer < 950:
+            self.powertimer += 1
+        else:
+            self.ghostspeed = 2
+            self.power = False
+            self.powertimer = 0
+        # TODO (stage 3): win when all pellets are eaten (the old code tried to reload the
+        # maze here, but never worked), and game over as a proper terminal state.

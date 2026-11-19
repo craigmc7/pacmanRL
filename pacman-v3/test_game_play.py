@@ -66,11 +66,11 @@ def play(frames, presses=None, releases=None, on_frame=None, source_path=None,
             k = calls["n"]
             calls["n"] += 1
             trace.append({
-                "x": ns["player"].x, "y": ns["player"].y, "dir": ns["player"].direction,
-                "queued": ns["player"].queued_turn, "score": ns["score"], "lives": ns["lives"],
+                "x": ns["game"].player.x, "y": ns["game"].player.y, "dir": ns["game"].player.direction,
+                "queued": ns["game"].player.queued_turn, "score": ns["game"].score, "lives": ns["game"].lives,
                 # per-ghost state, keyed by name: x, y, dead, box, direction
                 "ghosts": {g: (gh.x, gh.y, gh.dead, gh.box, gh.direction)
-                           for g, gh in zip(GHOSTS, ns["ghosts"])},
+                           for g, gh in zip(GHOSTS, ns["game"].ghosts)},
             })
             if on_frame:
                 on_frame(k, ns)
@@ -229,7 +229,7 @@ class GamePlay(unittest.TestCase):
         # Collision stayed per-frame in pixels. Park Blinky on top of Pac-Man.
         def teleport_ghost(k, ns):
             if k == 10:
-                ns["ghosts"][0].x, ns["ghosts"][0].y = ns["player"].x, ns["player"].y
+                ns["game"].ghosts[0].x, ns["game"].ghosts[0].y = ns["game"].player.x, ns["game"].player.y
         t = play(20, presses={8: [UP]}, on_frame=teleport_ghost)
         self.assertEqual(t[10]["lives"], 3)
         self.assertEqual(t[11]["lives"], 2)
@@ -244,7 +244,7 @@ class GamePlay(unittest.TestCase):
         # be pressed again.
         def teleport_ghost(k, ns):
             if k == 10:
-                ns["ghosts"][0].x, ns["ghosts"][0].y = ns["player"].x, ns["player"].y
+                ns["game"].ghosts[0].x, ns["game"].ghosts[0].y = ns["game"].player.x, ns["game"].player.y
         t = play(90, presses={0: [UP]}, on_frame=teleport_ghost)
         self.assertEqual(t[11]["lives"], 2)
         self.assertEqual(t[11]["queued"], None)
@@ -259,7 +259,7 @@ class GamePlay(unittest.TestCase):
 
         def ghost_charges(k, ns):
             ghost_x[k] = 364 + 26 * 8 - 2 * k
-            ns["ghosts"][0].x, ns["ghosts"][0].y = ghost_x[k], 552
+            ns["game"].ghosts[0].x, ns["game"].ghosts[0].y = ghost_x[k], 552
 
         t = play(70, on_frame=ghost_charges)
         hit = next(k for k, s in enumerate(t) if s["lives"] < 3)
@@ -277,14 +277,14 @@ class GamePlay(unittest.TestCase):
             with self.subTest(ghost=g):
                 def eat_it(k, ns):
                     if k == 5:                    # power pellet, ghost right on top of Pac-Man
-                        ns["power"], ns["ghostspeed"] = True, 1
-                        ns["ghosts"][GHOSTS.index(g)].box = False
-                        ns["ghosts"][GHOSTS.index(g)].x, ns["ghosts"][GHOSTS.index(g)].y = ns["player"].x, ns["player"].y
+                        ns["game"].power, ns["game"].ghostspeed = True, 1
+                        ns["game"].ghosts[GHOSTS.index(g)].box = False
+                        ns["game"].ghosts[GHOSTS.index(g)].x, ns["game"].ghosts[GHOSTS.index(g)].y = ns["game"].player.x, ns["game"].player.y
                     if k > 5:
-                        ns["powertimer"] = 0      # keep the power on
+                        ns["game"].powertimer = 0      # keep the power on
                         for o in GHOSTS:          # park the others in the cage
                             if o != g:
-                                og = ns["ghosts"][GHOSTS.index(o)]
+                                og = ns["game"].ghosts[GHOSTS.index(o)]
                                 og.x, og.y = 338, 312
                                 og.dead, og.box = False, False
                 t = play(800, on_frame=eat_it)
@@ -424,7 +424,7 @@ class DebugViewKeys(unittest.TestCase):
             def grab(k, ns):
                 if k == 5:    # the screen still holds frame 4, drawn from these ghost positions
                     seen["px"] = [tuple(ns["screen"].get_at((gh.x + dx, gh.y + dy)))[:3]
-                                  for gh in ns["ghosts"] for dx, dy in corners]
+                                  for gh in ns["game"].ghosts for dx, dy in corners]
             play(6, raw_keys=raw_keys, on_frame=grab)
             return seen["px"]
         on, off = dots({0: [self.F3, self.K3]}), dots({0: [self.F3]})
@@ -438,8 +438,8 @@ class DebugViewKeys(unittest.TestCase):
 
             def grab(k, ns):
                 if k == 5:
-                    x, y = ns["ghosts"][0].x, ns["ghosts"][0].y
-                    text = debug_overlay.ghost_text("Blinky", x, y, ns["ghosts"][0].direction)
+                    x, y = ns["game"].ghosts[0].x, ns["game"].ghosts[0].y
+                    text = debug_overlay.ghost_text("Blinky", x, y, ns["game"].ghosts[0].direction)
                     w, h = pygame.font.Font("freesansbold.ttf", debug_overlay.TEXT_SIZE).size(text)
                     lx, ly = debug_overlay.label_pos(x, y, w, h, True)
                     seen["px"] = [tuple(ns["screen"].get_at((i, j)))[:3]

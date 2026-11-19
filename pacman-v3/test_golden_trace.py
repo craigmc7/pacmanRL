@@ -61,7 +61,7 @@ def run_scenario(spec):
     extra = {}
 
     def grab(k, ns):                  # fields the harness trace does not record
-        extra[k] = (ns["power"], ns["ghostspeed"])
+        extra[k] = (ns["game"].power, ns["game"].ghostspeed)
 
     trace = play(spec["frames"], presses={int(k): v for k, v in spec["presses"].items()}, on_frame=grab)
     rows = []
