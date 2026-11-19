@@ -10,6 +10,7 @@ import time
 from movement import press, step
 from tiles import RIGHT, LEFT, UP, DOWN
 import debug_overlay
+from ghosts import Ghost
 
 pygame.init()
 
@@ -98,306 +99,15 @@ targets = [(player_x,player_y),(player_x,player_y),(player_x,player_y),(player_x
 def get_player_pos():
     return [player_x,player_y]
 
-def bfs(grid, start, end):
-    queue = collections.deque([[start]])
-    seen = set([start])
-    while queue:
-        path = queue.popleft()
-        x, y = path[-1]
-        if x==end[0] and y==end[1]:
-            return path
-        for x2, y2 in ((x+1,y), (x-1,y), (x,y+1), (x,y-1)):
-            if 0 <= x2 < 28 and 0 <= y2 < 31 and grid[y2][x2] in [0,7,8,9,'*'] and (x2, y2) not in seen:
-                queue.append(path + [(x2, y2)])
-                seen.add((x2, y2))
-
-class Ghost:
-    def __init__(self,ghostx,ghosty,speed,img,dead,id,direction,box):
-        self.x=ghostx
-        self.y=ghosty
-        self.centerx = self.x+12
-        self.centery = self.y+11
-        self.spawn = self.check_spawn()
-        self.speed = speed
-        self.img=img
-        self.dead = dead
-        self.id=id
-        self.box = box
-        self.turns =self.check_collisions()
-        self.rect=self.draw()
-        self.direction = direction
-
-    def draw(self):
-        if self.dead:
-            screen.blit(ghost_images[5],(self.x,self.y))
-        elif power and not(self.box):
-            screen.blit(ghost_images[4],(self.x,self.y))
-        else:
-            screen.blit(self.img,(self.x,self.y))
-        return pygame.rect.Rect((self.centerx - 18, self.centery - 18), (25, 23))
-    
-    def get_ghost_pos():
-        return 
-
-    def check_collisions(self):
-        if self.x < 0:
-            self.x = width-75
-        if self.x > width-75:
-            self.x = 0
-        self.turns = [False, False, False, False]
-        tile_height = (height-50)//31
-        tile_width = (width-30)//28
-        up_path = level[((self.y+23)//tile_height)-1][(self.centerx//tile_width)]
-        down_path = level[(self.y//tile_height)+1][(self.centerx//tile_width)]
-        right_path = level[(self.centery//tile_height)][(self.x//tile_width)+1]
-        left_path = level[(self.centery//tile_height)][((self.x+24)//tile_width)-1]
-        if left_path in valid_path:
-            self.turns[1] = True
-        if right_path in valid_path:
-            self.turns[0] = True
-        if up_path in valid_path or up_path==9:
-            self.turns[2] = True
-        if down_path in valid_path or (down_path==9 and self.dead):
-            self.turns[3] = True
-        return self.turns
-    
-    def check_spawn(self):
-        if 330<self.x<370 and 310<self.y<340:
-            return True
-        return False
-    
-    def move_blinky(self,center_x,center_y):
-        if self.spawn:
-            self.direction=2
-            return self.direction
-        tile_height = (height-50)//31
-        tile_width = (width-30)//28
-        if not(self.turns[self.direction]):
-            path = bfs(boards,(self.centerx//tile_width,self.centery//tile_height),(center_x//tile_width,center_y//tile_height))
-            if len(path) > 1:
-                if path[1][0] > path[0][0]:
-                    self.direction=0
-                if path[1][0] < path[0][0]:
-                    self.direction=1
-                if path[1][1] < path[0][1]:
-                    self.direction=2
-                if path[1][1] > path[0][1]:
-                    self.direction=3
-        else:
-            if self.y//tile_height==(self.y+23)//tile_height and self.x//tile_width ==(self.x+24)//tile_width:
-                valid_directions = [index for index, value in enumerate(self.turns) if value]
-                if self.direction == 0:
-                    if 1 in valid_directions:
-                        valid_directions.remove(1)
-                if self.direction == 1:
-                    if 0 in valid_directions:
-                        valid_directions.remove(0)
-                if self.direction == 2:
-                    if 3 in valid_directions:
-                        valid_directions.remove(3)
-                if self.direction == 3:
-                    if 2 in valid_directions:
-                        valid_directions.remove(2)
-                randDirection = random.sample(valid_directions,1)
-                self.direction = randDirection[0]
-        return self.direction
-    
-    def move_pinky(self,center_x,center_y,player_direction):
-        if self.spawn:
-            self.direction=2
-            return self.direction
-        tile_height = (height-50)//31
-        tile_width = (width-30)//28
-        validTarget = False
-        buffer = 4
-        if not(self.turns[self.direction]):
-            while not(validTarget):
-                if player_direction == 0:
-                    targetx = center_x//tile_width + buffer
-                    targety=center_y//tile_height
-                if player_direction == 1:
-                    targetx = center_x//tile_width -buffer
-                    targety=center_y//tile_height
-                if player_direction == 2:
-                    targetx = center_x//tile_width
-                    targety=center_y//tile_height -buffer
-                if player_direction == 3:
-                    targetx = center_x//tile_width
-                    targety=center_y//tile_height +buffer
-                if 0<=targetx<28 and 0<=targety<31 and boards[targety][targetx] in [0,7,8,9,'*']:
-                    validTarget = True
-                else:
-                    buffer -=1
-            path = bfs(boards,(self.centerx//tile_width,self.centery//tile_height),(targetx,targety))
-            if len(path) > 1:
-                if path[1][0] > path[0][0]:
-                    self.direction=0
-                if path[1][0] < path[0][0]:
-                    self.direction=1
-                if path[1][1] < path[0][1]:
-                    self.direction=2
-                if path[1][1] > path[0][1]:
-                    self.direction=3
-        else:
-            if self.y//tile_height==(self.y+23)//tile_height and self.x//tile_width ==(self.x+24)//tile_width:
-                valid_directions = [index for index, value in enumerate(self.turns) if value]
-                if self.direction == 0:
-                    if 1 in valid_directions:
-                        valid_directions.remove(1)
-                if self.direction == 1:
-                    if 0 in valid_directions:
-                        valid_directions.remove(0)
-                if self.direction == 2:
-                    if 3 in valid_directions:
-                        valid_directions.remove(3)
-                if self.direction == 3:
-                    if 2 in valid_directions:
-                        valid_directions.remove(2)
-                randDirection = random.sample(valid_directions,1)
-                self.direction = randDirection[0]
-        return self.direction
-    
-    def move_inky(self,center_x,center_y):
-        if self.spawn:
-            self.direction=2
-            return self.direction
-        if not self.turns[self.direction]:
-            x_vector = 2*(center_x-self.centerx)
-            y_vector = 2*(center_y-self.centery)
-            target_x=(x_vector+self.centerx)//tile_width
-            target_y=(y_vector+self.centery)//tile_height
-            if target_x >= 27:
-                target_x=26
-            if target_x<=0:
-                target_x=1
-            if target_y >= 30:
-                target_y=29
-            if target_y<=0:
-                target_y=1
-            tempCounter=1
-            while boards[target_y][target_x] not in [0,7,8,'*']:
-                if 0<tempCounter+target_y<31:
-                    if boards[target_y+tempCounter][target_x] in [0,7,8,'*']:
-                        target_y+=tempCounter
-                if 0<tempCounter-target_y<31:
-                    if boards[target_y-tempCounter][target_x] in [0,7,8,'*']:
-                        target_y-=tempCounter
-                if 0<tempCounter+target_x<28:
-                    if boards[target_y][target_x+tempCounter] in [0,7,8,'*']:
-                        target_x+=tempCounter
-                if 0<tempCounter+target_x<28:
-                    if boards[target_y][target_x-tempCounter] in [0,7,8,'*']:
-                        target_x-=tempCounter
-                tempCounter+=1
-            try:
-                path = bfs(boards,(self.centerx//tile_width,self.centery//tile_height),(target_x,target_y))
-                if len(path) > 1:
-                    if path[1][0] > path[0][0]:
-                        self.direction=0
-                    if path[1][0] < path[0][0]:
-                        self.direction=1
-                    if path[1][1] < path[0][1]:
-                        self.direction=2
-                    if path[1][1] > path[0][1]:
-                        self.direction=3
-            except TypeError:
-                print(target_x,target_y,boards[target_y][target_x])
-                time.sleep(30)
-        else:
-            if self.y//tile_height==(self.y+23)//tile_height and self.x//tile_width ==(self.x+24)//tile_width:
-                valid_directions = [index for index, value in enumerate(self.turns) if value]
-                if self.direction == 0:
-                    if 1 in valid_directions:
-                        valid_directions.remove(1)
-                if self.direction == 1:
-                    if 0 in valid_directions:
-                        valid_directions.remove(0)
-                if self.direction == 2:
-                    if 3 in valid_directions:
-                        valid_directions.remove(3)
-                if self.direction == 3:
-                    if 2 in valid_directions:
-                        valid_directions.remove(2)
-                randDirection = random.sample(valid_directions,1)
-                self.direction = randDirection[0]
-        return self.direction
-
-    
-    def move_clyde(self,center_x,center_y):
-        if self.spawn:
-            self.direction=2
-            return self.direction
-        tile_height = (height-50)//31
-        tile_width = (width-30)//28
-        if not(self.turns[self.direction]):
-            path = bfs(boards,(self.centerx//tile_width,self.centery//tile_height),(center_x//tile_width,center_y//tile_height))
-            if len(path)>=9:
-                if path[1][0] > path[0][0]:
-                    self.direction=0
-                if path[1][0] < path[0][0]:
-                    self.direction=1
-                if path[1][1] < path[0][1]:
-                    self.direction=2
-                if path[1][1] > path[0][1]:
-                    self.direction=3
-            else:
-                path = bfs(boards,(self.centerx//tile_width,self.centery//tile_height),(1,29))
-                if len(path)>1:
-                    if path[1][0] > path[0][0]:
-                        self.direction=0
-                    if path[1][0] < path[0][0]:
-                        self.direction=1
-                    if path[1][1] < path[0][1]:
-                        self.direction=2
-                    if path[1][1] > path[0][1]:
-                        self.direction=3
-        else:
-            if self.y//tile_height==(self.y+23)//tile_height and self.x//tile_width ==(self.x+24)//tile_width:
-                valid_directions = [index for index, value in enumerate(self.turns) if value]
-                if self.direction == 0:
-                    if 1 in valid_directions:
-                        valid_directions.remove(1)
-                if self.direction == 1:
-                    if 0 in valid_directions:
-                        valid_directions.remove(0)
-                if self.direction == 2:
-                    if 3 in valid_directions:
-                        valid_directions.remove(3)
-                if self.direction == 3:
-                    if 2 in valid_directions:
-                        valid_directions.remove(2)
-                randDirection = random.sample(valid_directions,1)
-                self.direction = randDirection[0]
-        return self.direction
-    
-    def dead_move(self):
-        if 340 <self.x< 365 and 286<self.y<290:
-            return 3
-        elif self.x//tile_width == 338//tile_width and self.y//tile_height == 312//tile_height:
-            self.dead=False
-            self.direction = 2
-            self.y=312
-            self.x=338
-            self.box=True
-            # Revive at the normal speed: the main loop still moves this ghost
-            # once this frame, and a 3 px step would knock y off the tile grid
-            # (see the test for why that breaks the ghost for good).
-            self.speed=2
-            return 2
-        else:
-            path = bfs(boards,(self.centerx//tile_width,self.centery//tile_height),(338//tile_width,312//tile_height))
-            if len(path) > 1:
-                if self.y-5<=(self.y//tile_height)*tile_height<=self.y+5:
-                    if path[1][0] > path[0][0]:
-                        self.direction=0
-                    if path[1][0] < path[0][0]:
-                        self.direction=1
-                if self.x-5<=(self.x//tile_width)*tile_width<=self.x+5:
-                    if path[1][1] < path[0][1]:
-                        self.direction=2
-                    if path[1][1] > path[0][1]:
-                        self.direction=3
-        return self.direction
+def draw_ghost(ghost, power):
+    # Which sprite: eaten ghosts are eyes (5), frightened ones blue (4) unless they have
+    # just left the cage (box), otherwise the ghost's own sprite (0-3 by id).
+    if ghost.dead:
+        screen.blit(ghost_images[5],(ghost.x,ghost.y))
+    elif power and not(ghost.box):
+        screen.blit(ghost_images[4],(ghost.x,ghost.y))
+    else:
+        screen.blit(ghost_images[ghost.id],(ghost.x,ghost.y))
 
 def draw_board(lvl):
     tile_height = (height-50)//31
@@ -502,102 +212,19 @@ while run:
     tempScore=0
     center_x=math.floor(player_x + .5*(width-30)//28)
     center_y=math.floor(player_y + .5*(height-50)//31)
-    blinky = Ghost(blinkyx,blinkyy,ghostspeed,ghost_images[0],blinkydead,0,blinky_direction,blinky_box)
-    pinky = Ghost(pinkyx,pinkyy,ghostspeed,ghost_images[1],pinkydead,1,pinky_direction,pinky_box)
-    inky = Ghost(inkyx,inkyy,ghostspeed,ghost_images[2],inkydead,2,inky_direction,inky_box)
-    clyde = Ghost(clydex,clydey,ghostspeed,ghost_images[3],clydedead,3,clyde_direction,clyde_box)
-    if blinky.box:
-        blinky.speed=2
-    if pinky.box:
-        pinky.speed=2
-    if inky.box:
-        inky.speed=2
-    if clyde.box:
-        clyde.speed=2
-    if blinky.dead:
-        blinky.speed=3
-        blinky_direction = blinky.dead_move()
-        if blinky_direction == 0 and blinky.turns[0]:
-            blinky.x+=blinky.speed
-        if blinky_direction == 1 and blinky.turns[1]:
-            blinky.x-=blinky.speed
-        if blinky_direction == 2 and blinky.turns[2]:
-            blinky.y-=blinky.speed
-        if blinky_direction == 3 and blinky.turns[3]:
-            blinky.y+=blinky.speed
-    else:
-        blinky_direction=blinky.move_blinky(center_x,center_y)
-        if blinky_direction == 0 and blinky.turns[0]:
-            blinky.x+=blinky.speed
-        if blinky_direction == 1 and blinky.turns[1]:
-            blinky.x-=blinky.speed
-        if blinky_direction == 2 and blinky.turns[2]:
-            blinky.y-=blinky.speed
-        if blinky_direction == 3 and blinky.turns[3]:
-            blinky.y+=blinky.speed
-    if pinky.dead:
-        pinky.speed=3
-        pinky_direction=pinky.dead_move()
-        if pinky_direction == 0 and pinky.turns[0]:
-            pinky.x+=pinky.speed
-        if pinky_direction == 1 and pinky.turns[1]:
-            pinky.x-=pinky.speed
-        if pinky_direction == 2 and pinky.turns[2]:
-            pinky.y-=pinky.speed
-        if pinky_direction == 3 and pinky.turns[3]:
-            pinky.y+=pinky.speed
-    else:
-        pinky_direction=pinky.move_pinky(center_x,center_y,direction)
-        if pinky_direction == 0 and pinky.turns[0]:
-            pinky.x+=pinky.speed
-        if pinky_direction == 1 and pinky.turns[1]:
-            pinky.x-=pinky.speed
-        if pinky_direction == 2 and pinky.turns[2]:
-            pinky.y-=pinky.speed
-        if pinky_direction == 3 and pinky.turns[3]:
-            pinky.y+=pinky.speed
-    if inky.dead:
-        inky.speed=3
-        inky_direction=inky.dead_move()
-        if inky_direction == 0 and inky.turns[0]:
-            inky.x+=inky.speed
-        if inky_direction == 1 and inky.turns[1]:
-            inky.x-=inky.speed
-        if inky_direction == 2 and inky.turns[2]:
-            inky.y-=inky.speed
-        if inky_direction == 3 and inky.turns[3]:
-            inky.y+=inky.speed
-    else:
-        inky_direction=inky.move_inky(center_x,center_y)
-        if inky_direction == 0 and inky.turns[0]:
-            inky.x+=inky.speed
-        if inky_direction == 1 and inky.turns[1]:
-            inky.x-=inky.speed
-        if inky_direction == 2 and inky.turns[2]:
-            inky.y-=inky.speed
-        if inky_direction == 3 and inky.turns[3]:
-            inky.y+=inky.speed
-    if clyde.dead:
-        clyde.speed=3
-        clyde_direction=clyde.dead_move()
-        if clyde_direction == 0 and clyde.turns[0]:
-            clyde.x+=clyde.speed
-        if clyde_direction == 1 and clyde.turns[1]:
-            clyde.x-=clyde.speed
-        if clyde_direction == 2 and clyde.turns[2]:
-            clyde.y-=clyde.speed
-        if clyde_direction == 3 and clyde.turns[3]:
-            clyde.y+=clyde.speed
-    else:
-        clyde_direction=clyde.move_clyde(center_x,center_y)
-        if clyde_direction == 0 and clyde.turns[0]:
-            clyde.x+=clyde.speed
-        if clyde_direction == 1 and clyde.turns[1]:
-            clyde.x-=clyde.speed
-        if clyde_direction == 2 and clyde.turns[2]:
-            clyde.y-=clyde.speed
-        if clyde_direction == 3 and clyde.turns[3]:
-            clyde.y+=clyde.speed
+    blinky = Ghost(blinkyx,blinkyy,ghostspeed,blinkydead,0,blinky_direction,blinky_box,level)
+    pinky = Ghost(pinkyx,pinkyy,ghostspeed,pinkydead,1,pinky_direction,pinky_box,level)
+    inky = Ghost(inkyx,inkyy,ghostspeed,inkydead,2,inky_direction,inky_box,level)
+    clyde = Ghost(clydex,clydey,ghostspeed,clydedead,3,clyde_direction,clyde_box,level)
+    ghosts = [blinky, pinky, inky, clyde]
+    # Drawn here (as the old Ghost.__init__ did): at their start-of-frame position and with
+    # the power flag as it was before this frame's pellet.
+    for ghost in ghosts:
+        draw_ghost(ghost, power)
+    # Move each ghost in turn (order matters: they share the random number stream).
+    # The chosen directions are kept in the per-ghost variables the rest of the loop uses.
+    blinky_direction, pinky_direction, inky_direction, clyde_direction = [
+        ghost.update(center_x, center_y, direction) for ghost in ghosts]
     if player_x < 0:
         player_x = width-75
     if player_x >width-75:
