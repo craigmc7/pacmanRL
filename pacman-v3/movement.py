@@ -62,6 +62,28 @@ def press(x, y, direction, queued, key, board, walkable):
     return direction, None
 
 
+def recheck_held(x, y, direction, queued, held_key, held_tile, board, walkable):
+    """Make a HELD key behave like it was pressed again at each new junction.
+
+    `press` judges a key at the moment it goes down. If the player holds Up
+    from far away, no junction is within reach yet, so that press is rejected
+    and holding would seem to do nothing. Instead: while the most recently
+    pressed arrow is still held, every time the next decision tile changes
+    (i.e. a new junction comes into reach) run the press rule once more.
+
+    held_key   the arrow still held down, or None
+    held_tile  the decision tile we last judged the held key against
+    Returns (direction, queued, held_tile).
+    """
+    if held_key is None:
+        return direction, queued, held_tile
+    tile = next_decision_tile(x, y, direction)
+    if tile == held_tile:
+        return direction, queued, held_tile        # nothing new to judge
+    direction, queued = press(x, y, direction, queued, held_key, board, walkable)
+    return direction, queued, tile
+
+
 def step(x, y, direction, queued, board, walkable):
     """Advance Pac-Man by one frame. Returns (x, y, direction, queued, moved).
 

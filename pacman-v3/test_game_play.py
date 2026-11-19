@@ -123,7 +123,9 @@ class GamePlay(unittest.TestCase):
     def test_pressing_too_early_is_rejected_not_remembered(self):
         # At k=0 he is centred on column 14 whose top is a wall: UP is invalid
         # and must NOT linger and fire at the next gap.
-        t = play(60, presses={0: [UP]})
+        # (A real tap: the key goes down and comes back up. Left held, it would
+        # now turn at the next gap; see the held-key tests below.)
+        t = play(60, presses={0: [UP]}, releases={1: [UP]})
         self.assertEqual(t[1]["queued"], None)
         self.assertEqual({s["y"] for s in t}, {552})                # never left the corridor
 
@@ -134,7 +136,8 @@ class GamePlay(unittest.TestCase):
         self.assertEqual({s["y"] for s in t}, {552})
 
     def test_queue_is_cleared_by_a_blocked_press(self):
-        t = play(60, presses={3: [UP], 8: [DOWN]})                 # wall below column 15
+        t = play(60, presses={3: [UP], 8: [DOWN]},                 # wall below column 15
+                 releases={4: [UP], 9: [DOWN]})
         self.assertEqual(t[4]["queued"], UP)
         self.assertEqual(t[9]["queued"], None)
         self.assertEqual({s["y"] for s in t}, {552})
@@ -150,6 +153,24 @@ class GamePlay(unittest.TestCase):
         t = play(40, presses={3: [UP]}, releases={5: [UP]})
         self.assertEqual(t[6]["queued"], UP)
         self.assertEqual(t[14]["dir"], UP)
+
+    def test_holding_up_from_the_start_turns_at_the_first_gap(self):
+        # UP goes down at k=0 where it is blocked, and stays held. At the next
+        # junction (column 15) the held key is judged again and the turn happens.
+        t = play(60, presses={0: [UP]})
+        self.assertEqual((t[14]["x"], t[14]["y"], t[14]["dir"]), (390, 550, UP))
+
+    def test_holding_down_carries_on_to_the_first_open_gap(self):
+        t = play(80, presses={0: [DOWN]})
+        self.assertEqual({t[k]["y"] for k in range(0, 50)}, {552})   # stays on the row...
+        turn = next(k for k, s in enumerate(t) if s["dir"] == DOWN)
+        self.assertEqual(t[turn]["x"], 18 * 26)                      # ...then turns down at column 18
+
+    def test_letting_go_before_the_gap_comes_into_reach_means_no_turn(self):
+        # DOWN is held, but the first gap below is at column 18, far ahead.
+        # Released at k=20, long before it comes into reach, so nothing happens.
+        t = play(80, presses={0: [DOWN]}, releases={20: [DOWN]})
+        self.assertEqual({s["y"] for s in t}, {552})
 
     def test_a_ghost_touching_pacman_still_costs_a_life(self):
         # Collision stayed per-frame in pixels. Park Blinky on top of Pac-Man.

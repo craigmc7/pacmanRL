@@ -7,8 +7,8 @@ import time
 
 # Turning rules live in movement.py / tiles.py so they can be unit-tested
 # (this file starts the game loop on import, so nothing here can be).
-from movement import press, step
-from tiles import RIGHT, LEFT, UP, DOWN
+from movement import press, step, recheck_held
+from tiles import RIGHT, LEFT, UP, DOWN, next_decision_tile
 
 pygame.init()
 
@@ -44,6 +44,11 @@ player_y = 552
 # A turn the player has asked for and that will be taken at the next tile
 # centre (None = nothing queued). See movement.py.
 queued_turn = None
+# The arrow key the player is currently holding (None if none), and the
+# junction it was last judged against, so holding a key re-checks it each time
+# a new junction comes into reach (movement.recheck_held).
+held_key = None
+held_tile = None
 valid_path = [0,7,8,'*']
 
 # arrow key -> direction code (0 right, 1 left, 2 up, 3 down)
@@ -447,8 +452,9 @@ def pelletScore(centerx,centery):
     return scor
 
 def lifeLost():
-    global queued_turn
+    global queued_turn, held_tile
     queued_turn = None      # a turn queued before dying must not survive the respawn
+    held_tile = None        # a key still held gets judged afresh from the respawn point
     #Ghost Data
     ghostspeed=2
     #blinky
@@ -605,12 +611,23 @@ while run:
             # queues a turn for the next junction, or cancels a queued turn.
             # The rules are in movement.press.
             if event.key in KEY_TO_DIRECTION:
+                held_key = KEY_TO_DIRECTION[event.key]
                 direction, queued_turn = press(player_x, player_y, direction, queued_turn,
-                                               KEY_TO_DIRECTION[event.key], level, valid_path)
+                                               held_key, level, valid_path)
+                held_tile = next_decision_tile(player_x, player_y, direction)
             if event.key == pygame.K_a:
                 print("box",blinky.box,pinky.box,inky.box,clyde.box,"dead",blinky.dead,pinky.dead,inky.dead,clyde.dead,"speed",blinky.speed,pinky.speed,inky.speed,clyde.speed,"direction",blinky.direction,pinky.direction,inky.direction,clyde.direction)
-        # (Releasing a key no longer does anything. It used to throw away
-        # the player's pending direction, which is part of why turns felt bad.)
+        if event.type == pygame.KEYUP:
+            # Letting go only matters for "holding": it stops the key being
+            # re-checked at later junctions. It does NOT cancel a turn that
+            # is already queued (the old code threw away the pending
+            # direction on any release, part of why turns felt bad).
+            if KEY_TO_DIRECTION.get(event.key) == held_key:
+                held_key = None
+
+    # A key that is still held gets another chance at each new junction.
+    direction, queued_turn, held_tile = recheck_held(
+        player_x, player_y, direction, queued_turn, held_key, held_tile, level, valid_path)
 
     # Move 2 px (glides as before). A queued turn is taken only when he is
     # centred in a tile; if a wall is dead ahead he waits there. See movement.step.
