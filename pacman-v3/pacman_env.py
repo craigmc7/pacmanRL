@@ -11,7 +11,7 @@ with no presses until he is centred in a tile again. Along an open corridor that
 sideways (tiles are 26 px wide) or 12 vertically (24 px), at 2 px/frame. A step ends EARLY only on life lost (the respawn is a centre), game over or
 win; a ghost eaten is recorded in info but the step still runs to the centre, so the agent
 never acts mid-corridor. max_step_frames is a defensive guard only (steps are at most 13
-frames; hitting it would be a bug). The earlier frame-skip idea (a fixed
+frames; hitting it raises RuntimeError). The earlier frame-skip idea (a fixed
 number of frames per step) is dropped: it could land mid-corridor and miss turn windows.
 """
 import os
@@ -113,8 +113,13 @@ class PacmanEnv(gym.Env):
                 break                    # a wall blocked him: he never moves, so decide again
             if _centred(player) and (player.x, player.y) != start:
                 break                    # reached the next tile centre
-            if n >= self.max_step_frames or self.frames + n >= self.max_frames:
-                break                    # defensive guard (a bug if hit) / episode time limit
+            if self.frames + n >= self.max_frames:
+                break                    # episode time limit (truncation, may be mid-corridor)
+            if n >= self.max_step_frames:
+                # WHY raise, not break: a normal step is <= 13 frames, so reaching this means a
+                # bug. Silently ending off-centre would let the agent act mid-corridor and hide it.
+                raise RuntimeError(
+                    f"step ran {n} frames without reaching a tile centre (a bug)")
         self.frames += n
         self._step_frames = n
         self._events = events

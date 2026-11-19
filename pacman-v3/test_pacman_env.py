@@ -43,7 +43,7 @@ class PacmanEnvTest(unittest.TestCase):
 
     def test_random_run_every_step_ends_centred(self):
         # WHY: this is the whole point of decision-point stepping. A step may only end off-centre
-        # because of an event, the step cap, or the time limit.
+        # because of an event or the time limit (the step cap raises).
         env = PacmanEnv()
         env.reset(seed=1)
         rng = random.Random(1)
@@ -185,13 +185,13 @@ class PacmanEnvTest(unittest.TestCase):
         self.assertFalse(terminated)
         self.assertEqual(info["frames"], 20)
 
-    def test_step_cap(self):
+    def test_step_cap_raises(self):
         env = PacmanEnv(max_step_frames=5)
         env.reset(seed=0)
-        _, _, term, trunc, info = env.step(0)
-        self.assertEqual(info["step_frames"], 5)
-        self.assertFalse(centred(env.game))
-        self.assertFalse(term or trunc)
+        # WHY: a normal step is <= 13 frames, so hitting the cap is a bug: it must raise
+        # instead of silently handing the agent an off-centre state.
+        with self.assertRaises(RuntimeError):
+            env.step(0)
 
     def test_action_pressed_only_on_first_frame(self):
         env = PacmanEnv()
