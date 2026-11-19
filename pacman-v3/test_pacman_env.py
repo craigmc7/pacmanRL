@@ -52,8 +52,8 @@ class PacmanEnvTest(unittest.TestCase):
             _, _, term, trunc, info = env.step(rng.randrange(4))
             total += info["step_frames"]
             self.assertEqual(info["frames"], total)
-            if not info["events"] and not trunc:
-                self.assertLess(info["step_frames"], env.max_step_frames)
+            self.assertLessEqual(info["step_frames"], 13)   # the guard (60) is never hit
+            if "life_lost" not in info["events"] and not term and not trunc:
                 self.assertTrue(centred(env.game))
             if term or trunc:
                 env.reset()
@@ -70,9 +70,8 @@ class PacmanEnvTest(unittest.TestCase):
         seen = set()
         rng = random.Random(0)
         for _ in range(2000):
-            was_centred = centred(env.game)   # a step after a ghost-eaten event starts mid-tile
             _, _, term, trunc, info = env.step(rng.randrange(4))
-            if was_centred and not info["events"] and info["step_frames"] > 1:
+            if "life_lost" not in info["events"] and info["step_frames"] > 1:
                 seen.add((env.game.player.direction in (2, 3), info["step_frames"]))
             if term or trunc:
                 env.reset()
@@ -127,7 +126,8 @@ class PacmanEnvTest(unittest.TestCase):
         self.assertEqual(info["events"], ["ghost_eaten"])
         self.assertTrue(gh.dead)
         self.assertFalse(term)
-        self.assertLess(info["step_frames"], 13)
+        self.assertEqual(info["step_frames"], 13)   # not cut short: runs on to the centre
+        self.assertTrue(centred(env.game))
 
     def test_game_over_terminates(self):
         env = PacmanEnv()

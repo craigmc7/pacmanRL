@@ -8,9 +8,10 @@ WHY decision points. The owner decided that the agent chooses only when Pac-Man 
 centred in a tile, and never queues a turn or reverses mid-corridor. So one env step is:
 press the action ONCE on the first frame (at a tile centre a turn is taken at once), then tick
 with no presses until he is centred in a tile again. Along an open corridor that is 13 frames
-sideways (tiles are 26 px wide) or 12 vertically (24 px), at 2 px/frame. A step ends EARLY on
-an event (life lost, ghost eaten, game over, win) so the agent sees it at once, and a safety cap
-(max_step_frames) means a step can never loop forever. The earlier frame-skip idea (a fixed
+sideways (tiles are 26 px wide) or 12 vertically (24 px), at 2 px/frame. A step ends EARLY only on life lost (the respawn is a centre), game over or
+win; a ghost eaten is recorded in info but the step still runs to the centre, so the agent
+never acts mid-corridor. max_step_frames is a defensive guard only (steps are at most 13
+frames; hitting it would be a bug). The earlier frame-skip idea (a fixed
 number of frames per step) is dropped: it could land mid-corridor and miss turn windows.
 """
 import os
@@ -94,22 +95,26 @@ class PacmanEnv(gym.Env):
                 # A turn that was not open was queued by press(); drop it so it cannot fire at
                 # a later centre: the agent decides at every centre and never queues.
                 player.queued_turn = None
-            if game.died:
-                events.append("life_lost")
             if any(g.dead and not was for g, was in zip(game.ghosts, dead_before)):
-                events.append("ghost_eaten")
+                events.append("ghost_eaten")   # recorded only: the step goes on to the centre
+            ends = False
+            if game.died:
+                events.append("life_lost")     # respawn is at the centre: a decision point
+                ends = True
             if game.won:
                 events.append("won")
+                ends = True
             if game.game_over:
                 events.append("game_over")
-            if events:
-                break                    # an event ends the step; the final state is frozen
+                ends = True
+            if ends:
+                break                    # the final state is frozen / a fresh start
             if (player.x, player.y) == start and n == 1:
                 break                    # a wall blocked him: he never moves, so decide again
             if _centred(player) and (player.x, player.y) != start:
                 break                    # reached the next tile centre
             if n >= self.max_step_frames or self.frames + n >= self.max_frames:
-                break                    # safety cap / episode time limit
+                break                    # defensive guard (a bug if hit) / episode time limit
         self.frames += n
         self._step_frames = n
         self._events = events
