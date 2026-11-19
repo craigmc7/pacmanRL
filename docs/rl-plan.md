@@ -28,7 +28,7 @@ tested (about 100 tests across 4 files).
 ## Stages
 | # | Stage | Done when | Status |
 |---|---|---|---|
-| 1 | **Golden traces**: record seeded full-game runs (ghosts, deaths, power pellets) as a reference | the same inputs reproduce the same trace; test added | todo |
+| 1 | **Golden traces**: record seeded full-game runs (ghosts, deaths, power pellets) as a reference | the same inputs reproduce the same trace; test added | **done** (63ac606; `test_golden_trace.py`, 2 scenarios, ~1.5 s; gap: no scenario reaches a ghost revive) |
 | 2 | **Split logic from drawing, extract state**: ghosts become plain data + logic with drawing moved out; player state object; `lifeLost()` tuple becomes a reset method; loop body becomes `tick()`; `pacmanGame.py` becomes a thin pygame front-end | golden traces unchanged, game plays the same, all tests pass | todo |
 | 3 | **Episode rules**: `reset(seed)`, per-instance `random.Random`, deep-copied maze, game over as a terminal state, win when all pellets eaten | tests for reset determinism, game over, win | todo |
 | 4 | **Headless and fast**: no window/fonts/images for logic, no 60 fps limit; measure frames/second before setting any target | logic runs with no display; throughput measured and recorded | todo |
