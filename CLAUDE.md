@@ -53,6 +53,8 @@ python pacman-v3/test_curriculum.py     # stage presets (curriculum.py): obs/env
 python pacman-v3/test_game_play.py      # plays the REAL game headless with scripted keys (~30 s)
 python pacman-v3/test_baselines.py      # baseline agents + evaluate (stage 7a)
 python pacman-v3/run_baselines.py       # [--episodes N] table of 3 baseline agents x 4 stages (~30 s)
+python pacman-v3/test_train.py          # MaskablePPO smoke test (train.py, stage 7b)
+python pacman-v3/train.py --stage reach_target --out runs/x   # train; --load-and-eval PATH to evaluate
 ```
 `test_game_play.py` fakes the clock and event queue, records per-frame snapshots (player and
 ghosts), and reloads `board` each run (the game mutates its maze). Any new behaviour in

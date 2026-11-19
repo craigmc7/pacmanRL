@@ -1,0 +1,47 @@
+"""Tests for train.py: scaled rewards and a tiny end-to-end training run."""
+import contextlib
+import csv
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import train  # noqa: E402
+from pacman_env import REWARDS  # noqa: E402
+
+
+class TestTrain(unittest.TestCase):
+    def test_scaled_rewards_keys_and_values(self):
+        s = train.scaled_rewards(0.1)
+        self.assertEqual(set(s), set(REWARDS))
+        for k in REWARDS:
+            self.assertAlmostEqual(s[k], REWARDS[k] * 0.1)
+
+    def test_smoke_train_save_load_eval(self):
+        with tempfile.TemporaryDirectory() as out:
+            args = train.parse_args(["--stage", "reach_target", "--timesteps", "2048", "--n-envs", "2",
+                                     "--eval-every", "1024", "--eval-episodes", "2", "--out", out,
+                                     "--n-steps", "256", "--batch-size", "64"])
+            with contextlib.redirect_stdout(io.StringIO()):
+                train.train(args)
+            for name in ("model.zip", "best.zip", "curve.csv", "config.json"):
+                self.assertTrue(os.path.exists(os.path.join(out, name)), name)
+            with open(os.path.join(out, "curve.csv")) as f:
+                rows = list(csv.reader(f))
+            self.assertEqual(rows[0], train.CURVE_FIELDS)
+            self.assertGreaterEqual(len(rows), 2)
+            with open(os.path.join(out, "config.json")) as f:
+                self.assertEqual(json.load(f)["stage"], "reach_target")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                train.main(["--load-and-eval", os.path.join(out, "model.zip"),
+                            "--stage", "reach_target", "--episodes", "3"])
+            self.assertIn("mean_return", buf.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
