@@ -134,6 +134,9 @@ while run:
     if game.game_over:
         run=False       # checked first: the fatal frame also has died=True
         continue
+    if game.won:
+        run=False       # all pellets eaten; checked before `died` like game_over
+        continue
     if game.died:
         continue        # as before: no lives drawing and no flip on the frame Pac-Man dies
     livesx=600

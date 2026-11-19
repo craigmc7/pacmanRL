@@ -216,5 +216,83 @@ class OwnMazeAndReset(unittest.TestCase):
         self.assertEqual(runs[0], runs[1])
 
 
+class Winning(unittest.TestCase):
+    """The game is won in the frame the last pellet (7 or 8) is eaten; then tick is a no-op."""
+
+    def count(self, level):
+        return sum(tile in (7, 8) for row in level for tile in row)
+
+    def one_pellet_left(self, keep=(23, 15)):
+        """A game where only the pellet at `keep` (row, col) is left; Pac-Man heads right toward it."""
+        g = new_game()
+        for r, row in enumerate(g.level):
+            for c, tile in enumerate(row):
+                if tile in (7, 8) and (r, c) != keep:
+                    row[c] = 0
+        g.pellets_left = self.count(g.level)
+        return g
+
+    def test_fresh_game_counts_the_pellets_and_has_not_won(self):
+        g = new_game()
+        self.assertEqual(g.pellets_left, self.count(boards))
+        self.assertGreater(g.pellets_left, 0)
+        self.assertFalse(g.won)
+
+    def test_wins_on_the_frame_the_last_pellet_is_eaten_not_before(self):
+        g = self.one_pellet_left()
+        self.assertEqual(g.pellets_left, 1)
+        for _ in range(40):
+            g.tick()
+            if g.won:
+                break
+            self.assertEqual(g.pellets_left, 1)
+        self.assertTrue(g.won)
+        self.assertEqual(g.pellets_left, 0)
+        self.assertEqual(self.count(g.level), 0)
+        self.assertFalse(g.game_over)
+
+    def test_the_last_pellet_can_be_a_power_pellet(self):
+        g = self.one_pellet_left()
+        g.level[23][15] = 8
+        for _ in range(40):
+            g.tick()
+            if g.won:
+                break
+        self.assertTrue(g.won)
+        self.assertTrue(g.power)
+
+    def test_won_is_frozen(self):
+        g = self.one_pellet_left()
+        while not g.won:
+            g.tick()
+        before = (g.player.x, g.player.y, g.score, g.powertimer, ghost_positions(g))
+        for _ in range(5):
+            g.tick([2])
+        self.assertEqual((g.player.x, g.player.y, g.score, g.powertimer, ghost_positions(g)), before)
+
+    def test_a_fatal_hit_on_the_last_pellet_frame_is_a_death_not_a_win(self):
+        g = self.one_pellet_left()
+        for _ in range(40):
+            probe = copy.deepcopy(g)
+            probe.tick()
+            if probe.won:
+                break                    # the NEXT tick of g eats the last pellet
+            g.tick()
+        else:
+            self.fail("never reached the last pellet")
+        g.ghosts[0].x, g.ghosts[0].y = g.player.x, g.player.y   # ...but a ghost is on top of him
+        g.tick()
+        self.assertTrue(g.died)
+        self.assertFalse(g.won)
+
+    def test_reset_clears_won_and_restores_the_pellet_count(self):
+        g = self.one_pellet_left()
+        while not g.won:
+            g.tick()
+        g.reset(seed=0)
+        self.assertFalse(g.won)
+        self.assertEqual(g.pellets_left, self.count(boards))
+
+
 if __name__ == "__main__":
     unittest.main()

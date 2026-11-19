@@ -47,6 +47,9 @@ class Game:
         self.pelletsEaten = 0
         self.died = False            # True for the frame in which Pac-Man lost a life
         self.game_over = False       # terminal: set in the very frame lives reaches 0
+        self.won = False             # terminal: set in the very frame the last pellet is eaten
+        # Pellets (7) and power pellets (8) still on the maze; reaching 0 wins.
+        self.pellets_left = sum(tile in (7, 8) for row in self.level for tile in row)
 
     def pellet_score(self, center_x, center_y):
         """Eat the pellet on the tile under (center_x, center_y): 10 / 50 points, or 0."""
@@ -55,9 +58,11 @@ class Game:
         tile = self.level[row][col]
         if tile == 7:
             self.level[row][col] = 0
+            self.pellets_left -= 1
             scor += 10
         if tile == 8:
             self.level[row][col] = 0
+            self.pellets_left -= 1
             scor += 50
         return scor
 
@@ -70,8 +75,9 @@ class Game:
     def tick(self, presses=()):
         """Run one frame. `presses` are the arrow-key presses of this frame, as direction
         codes (0 right, 1 left, 2 up, 3 down), in order. After game over this does nothing,
-        so the final state stays frozen for whoever reads it (e.g. an RL environment)."""
-        if self.game_over:
+        so the final state stays frozen for whoever reads it (e.g. an RL environment). The same
+        goes once the game is won."""
+        if self.game_over or self.won:
             return
         player = self.player
         temp_score = 0
@@ -148,5 +154,8 @@ class Game:
             self.ghostspeed = 2
             self.power = False
             self.powertimer = 0
-        # TODO (stage 3): win when all pellets are eaten (the old code tried to reload the
-        # maze here, but never worked).
+        # Win check comes LAST, after the death handling above (which returns early): if
+        # Pac-Man eats the final pellet in the same frame a ghost kills him, it is a death
+        # (and a game over if it was his last life), never a win.
+        if self.pellets_left == 0:
+            self.won = True

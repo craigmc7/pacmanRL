@@ -307,6 +307,41 @@ class GamePlay(unittest.TestCase):
                            if gh[k][1] % 24 == 0 and gh[k][0] % 26 <= 1]    # exactly on a tile: can choose a turn
                 self.assertGreater(len(aligned), 10, "never back on the tile grid")
 
+    def test_the_loop_ends_at_game_over_after_the_third_death(self):
+        # Without the exit the loop would run to the 2000-frame cap below (the harness stops it
+        # there); a real exit makes the trace shorter and leaves game_over set.
+        seen = {}
+
+        def keep_killing(k, ns):
+            seen["game"] = ns["game"]
+            g = ns["game"]
+            if k >= 10 and k % 5 == 0:       # Blinky on top of him; each death respawns him
+                g.ghosts[0].x, g.ghosts[0].y = g.player.x, g.player.y
+        t = play(2000, on_frame=keep_killing)
+        self.assertLess(len(t), 2001)
+        self.assertTrue(seen["game"].game_over)
+        self.assertEqual(seen["game"].lives, 0)
+        self.assertFalse(seen["game"].won)
+
+    def test_the_loop_ends_as_a_win_when_the_last_pellet_is_eaten(self):
+        seen = {}
+
+        def leave_one_pellet(k, ns):
+            seen["game"] = ns["game"]
+            g = ns["game"]
+            if k == 0:                       # only the pellet just ahead of Pac-Man (row 23, col 15)
+                for r, row in enumerate(g.level):
+                    for c, tile in enumerate(row):
+                        if tile in (7, 8) and (r, c) != (23, 15):
+                            row[c] = 0
+                g.pellets_left = 1
+        t = play(2000, on_frame=leave_one_pellet)
+        self.assertLess(len(t), 100)
+        self.assertTrue(seen["game"].won)
+        self.assertFalse(seen["game"].game_over)
+        self.assertEqual(seen["game"].lives, 3)
+        self.assertEqual(seen["game"].score, 10)
+
     def test_long_random_play_survives_deaths_and_respawns(self):
         # 6000 frames of random key presses/releases with the real ghosts
         # hunting him. Exercises dying, respawning and every movement rule
