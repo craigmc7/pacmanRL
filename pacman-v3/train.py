@@ -106,14 +106,29 @@ class EvalCallback(BaseCallback):
             self.model.save(os.path.join(self.out, "best.zip"))
 
 
+# Hyperparameters that --resume may override (flag given -> replaces the saved value). WHY a
+# sentinel default of None: argparse cannot tell "user typed the default" from "not typed".
+HYPERPARAMS = {"n_steps": 512, "batch_size": 256, "n_epochs": 10, "gamma": 0.99,
+               "gae_lambda": 0.95, "learning_rate": 3e-4, "ent_coef": 0.01}
+
+
+def load_for_resume(args, env):
+    """Load args.resume onto the NEW env. Policy weights, optimizer state and the saved
+    hyperparameters come from the file; any hyperparameter flag given explicitly overrides it
+    (via sb3's custom_objects). net_arch / obs cannot change: they define the network."""
+    # SECURITY: same caveat as load_and_eval: network weights load with torch.load(weights_only=True)
+    # but the zip's cloudpickled 'data' entry can run code, so only resume zips you trained yourself.
+    overrides = {k: getattr(args, k) for k in HYPERPARAMS if getattr(args, k) is not None}
+    try:
+        return MaskablePPO.load(args.resume, env=env, device="cpu", custom_objects=overrides)
+    except ValueError as e:   # sb3 raises this when the observation/action spaces differ
+        raise SystemExit(f"error: cannot resume {args.resume} with --obs {args.obs} on this stage: {e}")
+
+
 def train(args):
-    os.makedirs(args.out, exist_ok=True)
-    with open(os.path.join(args.out, "config.json"), "w") as f:
-        json.dump(vars(args), f, indent=2)
     env = make_vec_env(args.stage, args.n_envs, args.seed, args.reward_scale, args.max_frames, args.obs)
     if args.resume:
-        # sb3's load uses torch.load(weights_only=True) for the network weights.
-        model = MaskablePPO.load(args.resume, env=env)
+        model = load_for_resume(args, env)
     else:
         if args.obs == "grid":
             # WHY 'CnnPolicy' + our extractor: checked in SB3 2.9.2, a float Box is not recognised
@@ -133,9 +148,16 @@ def train(args):
             gamma=args.gamma, gae_lambda=args.gae_lambda,
             learning_rate=args.learning_rate, ent_coef=args.ent_coef,
             policy_kwargs=policy_kwargs)
+    # Written only after the model loaded/built, so a failed resume leaves no half-made run dir.
+    os.makedirs(args.out, exist_ok=True)
+    with open(os.path.join(args.out, "config.json"), "w") as f:
+        json.dump({**vars(args), "resumed_from": args.resume}, f, indent=2)
     cb = EvalCallback(args.out, args.stage, args.eval_every, args.eval_episodes, args.max_frames,
                       args.obs)
-    model.learn(total_timesteps=args.timesteps, callback=cb, reset_num_timesteps=not args.resume)
+    # reset_num_timesteps=True even on resume: the counter (and curve.csv) restart at 0, so
+    # --timesteps is simply "how many steps this run takes", the same meaning as a fresh run.
+    # Policy, value net and optimizer state are kept either way.
+    model.learn(total_timesteps=args.timesteps, callback=cb, reset_num_timesteps=True)
     model.save(os.path.join(args.out, "model.zip"))
     return model
 
@@ -178,15 +200,19 @@ def parse_args(argv=None):
     p.add_argument("--eval-every", type=int, default=20_000)
     p.add_argument("--eval-episodes", type=int, default=50)
     p.add_argument("--max-frames", type=int, default=None, help="override the stage's max_frames")
-    p.add_argument("--resume", default=None, help="model .zip to continue training from")
+    p.add_argument("--resume", default=None,
+                   help="model .zip to continue from (e.g. onto another stage). Keeps weights and "
+                        "optimizer state; --obs defaults to the model's config.json; --timesteps = "
+                        "ADDITIONAL steps, curve.csv counts from 0; hyperparameter flags given "
+                        "explicitly override the saved ones (net-arch cannot change)")
     p.add_argument("--reward-scale", type=float, default=0.1)
-    p.add_argument("--n-steps", type=int, default=512, help="per env")
-    p.add_argument("--batch-size", type=int, default=256)
-    p.add_argument("--n-epochs", type=int, default=10)
-    p.add_argument("--gamma", type=float, default=0.99)
-    p.add_argument("--gae-lambda", type=float, default=0.95)
-    p.add_argument("--learning-rate", type=float, default=3e-4)
-    p.add_argument("--ent-coef", type=float, default=0.01)
+    p.add_argument("--n-steps", type=int, default=None, help="per env")
+    p.add_argument("--batch-size", type=int, default=None)
+    p.add_argument("--n-epochs", type=int, default=None)
+    p.add_argument("--gamma", type=float, default=None)
+    p.add_argument("--gae-lambda", type=float, default=None)
+    p.add_argument("--learning-rate", type=float, default=None)
+    p.add_argument("--ent-coef", type=float, default=None)
     p.add_argument("--net-arch", type=int, nargs="+", default=[64, 64])
     p.add_argument("--load-and-eval", default=None, metavar="PATH", help="evaluate a saved model and exit")
     p.add_argument("--episodes", type=int, default=50, help="episodes for --load-and-eval")
@@ -196,7 +222,13 @@ def parse_args(argv=None):
             p.error("--out is required when training")
         if not args.stage:
             p.error("--stage is required when training")
-        args.obs = args.obs or "vector"
+        if args.resume:
+            args.obs = args.obs or read_config(args.resume).get("obs", "vector")
+        else:
+            for k, v in HYPERPARAMS.items():     # fresh run: unset flags take the defaults
+                if getattr(args, k) is None:
+                    setattr(args, k, v)
+            args.obs = args.obs or "vector"
     return args
 
 

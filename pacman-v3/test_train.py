@@ -70,6 +70,50 @@ class TestTrain(unittest.TestCase):
         self.assertEqual(train.parse_args(["--stage", "reach_target", "--out", "x"]).obs, "vector")
 
 
+class TestResume(unittest.TestCase):
+    BASE = ["--n-envs", "2", "--eval-every", "512", "--eval-episodes", "1",
+            "--n-steps", "256", "--batch-size", "64"]
+
+    def _train(self, argv):
+        with contextlib.redirect_stdout(io.StringIO()):
+            train.train(train.parse_args(argv + self.BASE))
+
+    def test_resume_grid_model_onto_another_stage(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._train(["--stage", "reach_target", "--obs", "grid", "--timesteps", "2048", "--out", a])
+            src = os.path.join(a, "model.zip")
+            # --obs omitted: taken from config.json beside the model.
+            args = train.parse_args(["--stage", "clear_pellets", "--timesteps", "1024", "--out", b,
+                                     "--resume", src, "--ent-coef", "0.05"] + self.BASE)
+            self.assertEqual(args.obs, "grid")
+            env = train.make_vec_env("clear_pellets", 2, 0, args.reward_scale, obs="grid")
+            loaded = train.load_for_resume(args, env)
+            ref = train.MaskablePPO.load(src, device="cpu")
+            for (n, p1), p2 in zip(loaded.policy.state_dict().items(), ref.policy.state_dict().values()):
+                self.assertTrue(torch.equal(p1, p2), n)
+            self.assertAlmostEqual(loaded.ent_coef, 0.05)             # explicit flag overrides
+            self.assertAlmostEqual(loaded.learning_rate, ref.learning_rate)  # unset: from the file
+            with contextlib.redirect_stdout(io.StringIO()):
+                train.train(args)
+            for name in ("model.zip", "curve.csv", "config.json"):
+                self.assertTrue(os.path.exists(os.path.join(b, name)), name)
+            with open(os.path.join(b, "config.json")) as f:
+                cfg = json.load(f)
+            self.assertEqual(cfg["resumed_from"], src)
+            with open(os.path.join(b, "curve.csv")) as f:
+                rows = list(csv.reader(f))
+            self.assertEqual(int(rows[1][0]), 512)    # counts from 0 in the new run
+
+    def test_resume_obs_mismatch_exits_with_error(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            self._train(["--stage", "reach_target", "--timesteps", "512", "--out", a])
+            with self.assertRaises(SystemExit) as cm:
+                train.main(["--stage", "clear_pellets", "--obs", "grid", "--out", b,
+                            "--resume", os.path.join(a, "model.zip")] + self.BASE)
+            self.assertIn("cannot resume", str(cm.exception.code))
+            self.assertFalse(os.path.exists(os.path.join(b, "config.json")))
+
+
 class TestGridCNN(unittest.TestCase):
     def test_shape_and_param_count(self):
         space = spaces.Box(0.0, 1.0, GRID_SHAPE, dtype=np.float32)
