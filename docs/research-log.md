@@ -281,3 +281,66 @@ The only training change from entry 5 is the varied stage, so the improvement po
 ### Next
 
 Test seeds and the two varied-start parts separately. Then `one_ghost`, resuming from this agent, against the bars of 249 (greedy_pellet) and 271 (greedy_flee). Cheap ideas for the argmax instability: a moving average of the weights, a trail plane, a reversal cost (new reward term, needs owner approval).
+
+## Entry 7: ablation of the varied stage (random start only, thinned board only)
+
+### Implementation
+
+Entry 6 mixed two changes: a random start tile and a board with 20% to 100% of the pellets. This entry splits them into two stages (`352d116`): `clear_pellets_random_start` (random start, full board) and `clear_pellets_thinned` (fixed start, random thinning). Everything else matches entry 6: grid observation, resumed from the entry 4 weights, 2M steps, evaluation every 50k steps on plain `clear_pellets` (50 episodes), seed 0. Both runs trained at once with 8 torch threads each, about 5.5 hours in all.
+
+Predictions made before the runs: the owner expected random start to beat thinning. The orchestrator expected thinning to do at least as well as random start, since it shows the sparse endgame directly.
+
+### Results
+
+Average sampled win rate per block of five evaluations (250k steps):
+
+| steps | 0-250k | 250-500k | 500-750k | 750k-1M | 1-1.25M | 1.25-1.5M | 1.5-1.75M | 1.75-2M |
+|---|---|---|---|---|---|---|---|---|
+| random start only | 0% | 2% | 12% | 21% | 26% | 51% | 38% | 54% |
+| thinned only | 0% | 8% | 5% | 24% | 63% | 56% | 30% | 45% |
+| entry 6, both | 0% | 2% | 4% | 30% | 27% | 49% | 76% | 96% |
+
+Both ablations reached about 50% wins by 1.25M to 1.5M steps, then dropped back. Neither held 90% or better for long. Over the last ten evaluations (1.55M to 2M) the means were:
+
+| run | sampled wins | sampled return | stall fraction |
+|---|---|---|---|
+| random start only | 46% | 238 | 0.22 |
+| thinned only | 37% | 218 | 0.25 |
+| entry 6, both | 86% | 255 | 0.11 |
+
+Fresh evaluation, 100 episodes on `clear_pellets`. Return, wins, mean frames:
+
+| model | sampled | argmax |
+|---|---|---|
+| random start `best.zip` (1.8M) | 260.9, 86%, 5,085 | 264, 100%, one trajectory |
+| random start final | 130.5, 5%, 7,080 | 85, 0% |
+| thinned `best.zip` (1.6M) | 263.8, 99%, 4,339 | 28, 0% |
+| thinned final | 255.9, 74%, 5,930 | 7, 0% |
+
+### Comparison
+
+- The full varied run (entry 6) stayed above 90% sampled wins from 1.75M steps to the end, and its final model won 97%. The random-start final model won 5% and the thinned final model 74%. Each part alone clears the board at its best checkpoint, but only the combination stays there.
+- Thinned `best.zip` matches entry 6 `best.zip` on the sampled numbers (99% wins, 263.8 return, 4,339 frames against 4,271). Its argmax policy stalls completely (28).
+- Random start `best.zip` is the only model so far whose argmax policy clears the board (264, 100%). That is one trajectory, so it says little, but the best argmax result so far came from the random-start run.
+- The prediction check: the owner's guess (random start beats thinning) holds on the last-ten-evaluation means (46% against 37% wins) and on the argmax best model. It fails on the final models (5% against 74%) and on the best sampled models (86% against 99%). The orchestrator's guess (thinning at least as good) holds on those last two comparisons and fails on the first two. With one seed and 50 episodes per point, the evidence does not separate them.
+
+### Forgetting
+
+The `reach_target` re-test (100 episodes, argmax and sampled wins):
+
+| model | argmax | sampled |
+|---|---|---|
+| entry 4 (starting weights) | 99% | 97% |
+| entry 6 best / final | 16% / 26% | 47% / 61% |
+| random start best / final | 0% / 6% | 15% / 15% |
+| thinned best / final | 5% / 11% | 31% / 51% |
+
+Thinning kept more of the single-pellet skill than random start did. That fits the idea that boards with few pellets rehearse the old task. Entry 6, with both, kept the most.
+
+### Diagnosis
+
+Neither part explains entry 6 alone. Each ablation learns the task and then loses it again (the best checkpoints sit at 1.6M and 1.8M, the finals are worse), while the combination stayed stable once it got there. Random start gives variety in where the agent begins, thinning gives variety in how many pellets remain, and together they cover more of the state space the agent meets. Open points: one seed per run, 50-episode evaluations (a 94% score and a 54% score came one eval apart in the random-start run), and a final model that is often worse than `best.zip`.
+
+### Next
+
+Keep the combined varied stage as the base. The failure-state idea (restart from endgames the best model failed, mixed with full-board training) stays on the list, as do seeds and `one_ghost`. A moving average of the weights targets the swing between neighbouring checkpoints.
