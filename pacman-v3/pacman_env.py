@@ -27,6 +27,7 @@ from action_mask import legal_actions  # noqa: E402
 from board import boards  # noqa: E402
 from features import OBS_SIZE, build_observation  # noqa: E402
 from game import Game  # noqa: E402
+from grid_obs import GRID_SHAPE, build_grid  # noqa: E402
 from tiles import aligned_pixel, true_tile  # noqa: E402
 
 
@@ -63,8 +64,12 @@ class PacmanEnv(gym.Env):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, max_frames=7200, max_step_frames=60, seed=None, rewards=None, config=None):
+    def __init__(self, max_frames=7200, max_step_frames=60, seed=None, rewards=None, config=None,
+                 obs_mode="vector"):
         super().__init__()
+        if obs_mode not in ("vector", "grid"):
+            raise ValueError("obs_mode must be 'vector' or 'grid'")
+        self.obs_mode = obs_mode         # 'vector': 60 floats (features.py); 'grid': planes (grid_obs.py)
         if max_step_frames < 1:
             raise ValueError("max_step_frames must be >= 1")
         self.rewards = dict(REWARDS)
@@ -82,13 +87,18 @@ class PacmanEnv(gym.Env):
         self._reward_events = dict.fromkeys(REWARDS, 0)
         self._initial_pellets = self.game.pellets_left   # denominator of the pellets-left feature
         self.action_space = spaces.Discrete(4)
-        self.observation_space = spaces.Box(-1.0, 1.0, shape=(OBS_SIZE,), dtype=np.float32)
+        if obs_mode == "grid":
+            self.observation_space = spaces.Box(0.0, 1.0, shape=GRID_SHAPE, dtype=np.float32)
+        else:
+            self.observation_space = spaces.Box(-1.0, 1.0, shape=(OBS_SIZE,), dtype=np.float32)
         self._initial_seed = seed
         # Optional no-argument function called after EVERY game.tick inside step(). watch.py uses
         # it to draw each frame (step() runs up to 13 ticks, so drawing per step would look jumpy).
         self.frame_callback = None
 
     def observe(self):
+        if self.obs_mode == "grid":
+            return build_grid(self.game, self._initial_pellets)
         return build_observation(self.game, self._initial_pellets)
 
     def action_masks(self):
