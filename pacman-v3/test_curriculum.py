@@ -173,6 +173,18 @@ class CurriculumTest(unittest.TestCase):
             fractions.add(round(frac, 2))
         self.assertGreater(len(fractions), 10)
 
+    def test_one_ghost_no_power_config_and_power_pellets_are_normal(self):
+        config, max_frames = STAGES["one_ghost_no_power"]
+        self.assertEqual((config.num_ghosts, config.lives, config.power_pellets), (1, 3, False))
+        self.assertEqual(max_frames, 7200)
+        env = make_env("one_ghost_no_power")
+        info = env.reset(seed=0)[1]
+        total = sum(t in (7, 8) for row in boards for t in row)
+        self.assertEqual(info["pellets_left"], total)          # power pellets still count as pellets
+        self.assertFalse(any(t == 8 for row in env.game.level for t in row))   # none acts as power
+        for _ in random_run(env, 0, 3000):
+            self.assertFalse(env.game.power)                   # never a power state
+
     def test_random_agents_end_without_error(self):
         for name in ("one_ghost", "full_game"):
             with self.subTest(stage=name):

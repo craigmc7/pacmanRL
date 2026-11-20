@@ -27,6 +27,9 @@ STAGES = {
                                               random_start=True, pellet_keep_min=1.0), 7200),
     "clear_pellets_thinned": (GameConfig(num_ghosts=0, lives=1, power_pellets=False, pellets="all",
                                          random_start=False, pellet_keep_min=0.2), 7200),
+    # Between clear_pellets and one_ghost: the ghost is always dangerous and there is no frightened
+    # state, so the agent learns plain avoidance first. Power pellets are normal pellets (+1).
+    "one_ghost_no_power": (GameConfig(num_ghosts=1, lives=3, power_pellets=False, pellets="all"), 7200),
     "one_ghost":     (GameConfig(num_ghosts=1, lives=3, power_pellets=True, pellets="all"), 7200),
     "full_game":     (GameConfig(num_ghosts=4, lives=3, power_pellets=True, pellets="all"), 7200),
 }
