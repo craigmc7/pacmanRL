@@ -162,6 +162,8 @@ The agent learns navigation from the map alone. It pays for the missing hint wit
 
 Entry 4 setup, resumed from the entry 4 weights, 2M more steps (about 75 minutes), 50 evaluation episodes every 50k steps.
 
+**Curriculum-based training.** This is the first run that resumes from an earlier stage's weights, which is how the four stages in `curriculum.py` are meant to work: train an easy stage first, then carry the weights onto the next, harder one (`--resume`). Entries 2 to 4 started from scratch. The idea is that the agent keeps the navigation it learned on `reach_target` and builds on it.
+
 ### Results
 
 No board cleared in any of the 40 deterministic evaluations (0% wins, every episode ran to the 7200-frame limit).
@@ -191,6 +193,16 @@ I replayed `best.zip` and the final model with argmax actions and with sampled a
 Windowed over the whole episode, `best.zip` shows a bounce fraction of 0.00 to 0.04 until its last pellet, then 0.61 and 1.00. The stall starts when no pellet is near.
 
 Also found: on a ghostless stage nothing is random, so all 50 argmax evaluation episodes were the same trajectory. Every pellet fraction in the curve is a multiple of 1/244. The argmax policy flips between playing and bouncing after small weight changes, so the curve overstates the instability and the sampled policy plays much better. Commit `26378b1` adds sampled evaluation and a stall counter.
+
+**Forgetting.** Resuming did not keep the old skill. I ran the saved models on `reach_target` (100 fresh episodes), the stage the starting agent had solved:
+
+| model | argmax wins | sampled wins |
+|---|---|---|
+| entry 4 agent (the starting weights) | 99% | 97% |
+| entry 5 `best.zip` | 11% | 23% |
+| entry 5 `model.zip` (final) | 2% | 8% |
+
+Reaching a lone far pellet is the same skill the endgame needs, and clear_pellets training erased most of it. Training spends most of its steps on the early game, where pellets are close, and the endgame states give almost no reward signal, so nothing restores it. This shows forgetting, not that forgetting causes the endgame stall. One seed.
 
 ### Comparison with entries 3 and 4
 
