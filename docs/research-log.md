@@ -205,8 +205,4 @@ Entry 4 solved a task with one pellet in under a million steps. Entry 5 has 244 
 
 ### Next
 
-Researcher shortlist: sampled evaluation (done), a small per-step cost (needs owner approval, it adds a reward term), varied starts (done, entry 6), a separate value head.
-
-## Entry 6 (in progress): grid, `clear_pellets_varied`, judged on `clear_pellets`
-
-Opt-in `random_start` (Pac-Man starts on a random reachable tile) and `pellet_keep_min=0.2` (each episode keeps a random 20% to 100% of the pellets). Reviewed in one round (`671e109`, `b5377da`). Run: resume from the entry 4 weights, 2M steps, `--eval-stage clear_pellets`, output `runs/clear_varied_grid_resume_s0`. Fill in results and comparison to entry 5 when it finishes.
+Researcher shortlist: sampled evaluation (done), a small per-step cost (needs owner approval, it adds a reward term), varied starts (code done; the training run gets its own entry once it finishes), a separate value head.
