@@ -45,6 +45,10 @@ class TestTrain(unittest.TestCase):
             self.assertIn("stall_frac_sampled", rows[0])
             self.assertTrue(all(len(r) == len(train.CURVE_FIELDS) for r in rows))
             self.assertGreaterEqual(len(rows), 2)
+            for col in ("game_over_det", "game_over_sampled"):
+                i = rows[0].index(col)
+                for r in rows[1:]:
+                    self.assertTrue(0.0 <= float(r[i]) <= 1.0, (col, r[i]))
             with open(os.path.join(out, "config.json")) as f:
                 self.assertEqual(json.load(f)["stage"], "reach_target")
             buf = io.StringIO()

@@ -39,7 +39,8 @@ EVAL_SEED0 = 1000   # evaluation seeds 1000+, training seeds are --seed + env in
 # the sampled evaluation and the stall measure (see EvalCallback.run_eval).
 CURVE_FIELDS = ["timesteps", "mean_return", "win_rate", "pellet_fraction", "mean_frames",
                 "sampled_mean_return", "sampled_win_rate", "sampled_pellet_fraction",
-                "sampled_mean_frames", "stall_frac_det", "stall_frac_sampled"]
+                "sampled_mean_frames", "stall_frac_det", "stall_frac_sampled",
+                "game_over_det", "game_over_sampled"]
 SAMPLE_SEED = 12345   # fixed torch seed for sampled evaluation: same weights -> same numbers
 
 
@@ -104,9 +105,17 @@ class EvalCallback(BaseCallback):
 
     def _on_training_start(self):
         path = os.path.join(self.out, "curve.csv")
+        self.ncols = len(CURVE_FIELDS)
         if not os.path.exists(path):      # header only for a new file
             with open(path, "w", newline="") as f:
                 csv.writer(f).writerow(CURVE_FIELDS)
+        else:
+            # --resume into an older curve.csv: keep its header as is and write only the columns
+            # it has, so the file stays rectangular and readable (new columns are not added).
+            with open(path, newline="") as f:
+                header = next(csv.reader(f), [])
+            if header == CURVE_FIELDS[:len(header)]:
+                self.ncols = len(header)
 
     def _on_step(self):
         if self.num_timesteps >= self.next_eval:
@@ -125,9 +134,10 @@ class EvalCallback(BaseCallback):
         row = [self.num_timesteps, s["mean_return"], s["win_rate"],
                s["mean_pellet_fraction"], s["mean_frames"],
                q["mean_return"], q["win_rate"], q["mean_pellet_fraction"], q["mean_frames"],
-               s["stall_frac"], q["stall_frac"]]
+               s["stall_frac"], q["stall_frac"],
+               s["game_over_rate"], q["game_over_rate"]]
         with open(os.path.join(self.out, "curve.csv"), "a", newline="") as f:
-            csv.writer(f).writerow(row)
+            csv.writer(f).writerow(row[:self.ncols])
         print(f"t={row[0]} det[ret={row[1]:.1f} win={row[2]:.2f} pel={row[3]:.2f} fr={row[4]:.0f} "
               f"stall={row[9]:.2f}] samp[ret={row[5]:.1f} win={row[6]:.2f} pel={row[7]:.2f} "
               f"fr={row[8]:.0f} stall={row[10]:.2f}] ({time.time() - self.start:.0f}s)", flush=True)
