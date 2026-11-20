@@ -344,3 +344,59 @@ Neither part explains entry 6 alone. Each ablation learns the task and then lose
 ### Next
 
 Keep the combined varied stage as the base. The failure-state idea (restart from endgames the best model failed, mixed with full-board training) stays on the list, as do seeds and `one_ghost`. A moving average of the weights targets the swing between neighbouring checkpoints.
+
+## Entry 8: MaskablePPO, grid observation, `one_ghost_no_power` (first ghost stage)
+
+### Implementation
+
+New stage `one_ghost_no_power` (`7867982`): one ghost, 3 lives, power pellets off, so the ghost is always dangerous and power pellets pay +1. The owner chose this order (avoid ghosts first, eat them later) after pointing out that avoidance and ghost-eating pull in opposite directions. Both runs resumed from the entry 6 `best.zip`, used the grid observation and trained and evaluated on this stage (50 episodes every 50k steps, seed 0). The curve now records the game-over rate (`6567d66`).
+
+- Run A: standard rewards (death -10), stopped by the owner at 1.3M of 2M steps after 27 evaluations, because the curve had not moved.
+- Run B: a training-only death cost of -50 (`96cf359`, trains at -5 after the 0.1 scale), 500k steps. Evaluation always uses the real -10.
+
+Bars from `run_baselines.py` (100 episodes) on this stage:
+
+| agent | return | wins | game over | frames |
+|---|---|---|---|---|
+| greedy_pellet (ignores ghosts) | 194 | 37% | 63% | 3,356 |
+| greedy_flee (position only) | 259 | 98% | 2% | 4,417 |
+
+### Results
+
+Neither run learned to avoid the ghost. Averages over each run's evaluations (sampled mode):
+
+| run | return | game over | stall fraction | evaluations with any win |
+|---|---|---|---|---|
+| A, death -10 (27 evals) | 138 | 88% | 0.28 | 3 |
+| B, death -50 (10 evals) | 101 | 91% | 0.33 | 0 |
+
+Run A's return stayed between 100 and 160 from 50k steps to 1.3M. The first evaluation scored 152 with 90% game over.
+
+Fresh evaluation, 100 episodes on `one_ghost_no_power`. Return, wins, game over, mean frames:
+
+| model | sampled | argmax |
+|---|---|---|
+| entry 6 `best.zip`, no ghost training | 137.9, 14%, 85%, 3,646 | 123.9, 0%, 91% |
+| run A `best.zip` | 154.7, 0%, 87%, 4,789 | 175.1, 0%, 78% |
+| run B `best.zip` | 120.9, 0%, 83%, 4,924 | 133.7, 0%, 75% |
+| run B final | 104.4, 0%, 90%, 4,651 | 124.3, 0%, 75% |
+
+### Comparison
+
+- The agent that had never seen a ghost already scored 138 with 14% wins. 1.3M steps of ghost training raised sampled return by about 17 points and wins fell from 14% to 0%.
+- Both trained agents sit under greedy_pellet (194, 37% wins), a script that never looks at the ghost, and far under greedy_flee (259, 98%).
+- The stall fraction here (0.2 to 0.4) is higher than in the ghostless varied run (0.04 to 0.19). The agent bounces between two tiles often, and a ghost that hunts Pac-Man punishes standing still.
+- The -50 death cost made the result worse (return 101 against 138, stall 0.33 against 0.28). The "dying is too cheap" suspect does not explain the flat curve.
+
+### Diagnosis
+
+The data rules one thing out and leaves the rest open. `greedy_flee` survives 98% using ghost position alone, so the information needed is in the observation, and a larger death cost did not push the agent to use it. Candidate causes, none tested:
+
+1. The ghost plane marks one cell at tile resolution with no heading or sub-tile offset. `greedy_flee` reads exact offsets.
+2. The A-B-A-B bounce. A stalled agent lets the ghost close in, so the same endgame habit costs lives here.
+3. The agent has no pellet direction hint, so it spends long stretches searching while the ghost approaches.
+4. One seed, one run.
+
+### Next
+
+Options for the owner, each a design change: a danger plane (tiles within 2 of a dangerous ghost), which hands the agent part of what `greedy_flee` computes; a ghost heading plane or stacked frames; a reversal or per-step cost (the owner suggested a reversal cost earlier, and it is an open decision); an easier ghost (slower or released later) as an extra curriculum step.
