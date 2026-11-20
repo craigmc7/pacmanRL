@@ -64,6 +64,12 @@ The grid agent never stabilised on `clear_pellets`. The owner's questions steere
 - Sampled evaluation first, after asking for the idea to be explained.
 - Varied starts next, over a per-step cost.
 
+**17. Learn avoiding ghosts before eating them.**
+The orchestrator planned `one_ghost` with power pellets on. The owner asked whether power-pellet eating and ghost avoidance should arrive together, since the two behaviours pull in opposite directions. The orchestrator agreed and proposed a stage with one ghost and power pellets off. The owner asked whether to turn power off or to drop the ghost-eating reward. Removing power won, because it leaves ghosts always dangerous and needs no new reward term. The stage is `one_ghost_no_power` (`7867982`), and baselines on it are in `docs/research-log.md` entry 8.
+
+**18. Test a bigger death cost.**
+The first `one_ghost_no_power` run stayed flat for 1.3M steps: the agent lost all lives in 82% to 92% of episodes, under the 63% of the ghost-blind `greedy_pellet` script. The orchestrator offered two suspects, a small death cost and a missing ghost heading, then checked what `greedy_flee` reads. It reads ghost position only, so heading dropped down the list. The owner stopped the run and chose a training-only death cost of -50 over the default -10. Evaluation keeps -10, so results stay comparable.
+
 ## Open decisions
 
 - **Per-step cost.** A small time cost would make stalling expensive. It adds a reward term, which the plan says to avoid, so it needs the owner's OK.
