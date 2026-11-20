@@ -1,0 +1,180 @@
+# Research log
+
+One entry per training effort: what the algorithm was, what happened, how it compares to earlier work. Numbers come from `runs/*/curve.csv`, `--load-and-eval` and `docs/rl-plan.md`. A number marked "n=1" comes from an evaluation that replayed one trajectory (see entry 5).
+
+Entry template for future runs: setup (stage, observation, algorithm, hyperparameters, steps, wall time), results (curve milestones, fresh-episode evaluation, sampled and deterministic), comparison (against baselines and the previous entries, in numbers), diagnosis, next step.
+
+## Reference points
+
+Baselines from `run_baselines.py` (100 episodes, seeds 0-99). They read the same observation and mask a learner reads.
+
+| stage | random legal | greedy_pellet |
+|---|---|---|
+| reach_target | return 1.7, 8% wins | return 21, 100% wins, 241 frames |
+| clear_pellets | return 60, 0% wins, eats 24% of pellets | return 264, 100% wins, 4104 frames |
+
+A clean clear of `clear_pellets` scores 264 (244 pellets plus the +20 win bonus).
+
+## Entry 1: the earlier DQN and PPO attempts (branch `main`)
+
+### Implementation
+
+Three separate setups, all in `pacman-v3/` on `main`.
+
+| | A: `agent.py` | B: `DQNagent.py` | C: `DQNfromStableBaselines` |
+|---|---|---|---|
+| Algorithm | DQN-style, single network | DQN with replay and a target network | Stable-Baselines3 PPO, `MlpPolicy` |
+| Game | `pacmanv6`: 4 ghosts, pixel movement | `pacmanNoGhostsTileMovement`: no ghosts, tile movement | same as B |
+| Network | 13 -> 256 -> 5 | 12 -> 64 -> 64 -> 4 | SB3 default |
+| State | raw x, y pixels, direction, pellet and power flags under Pac-Man, 4 ghost distances, 4 move flags | tile x, y, direction, pellet position, BFS distance to the pellet, 2 pellet-side signs, 4 move flags | tile and pellet features |
+| Reward | pellet +10, power +50, death -100, +1 to +3 within 3 tiles of a pellet, -1 per ghost within 5 | closer to pellet +2, blocked move -5, pellet +100 | same as B |
+| Episode | until death | ends on the first pellet; 100-step cap | same as B |
+| Settings | gamma 0.9, lr 1e-3, batch 1000 per game end plus one update per step, memory 100k | gamma 0.99, lr 1e-4, batch 128, buffer 100k, epsilon 1.0 -> 0.01 (x0.995 per episode), 1000 episodes | 50,000 steps |
+
+### Results
+
+None survive. The scripts print scores to the console and write no log. `QNetwork.save()` runs after every episode and overwrites `dqnmodel.pth`, so the file holds the last episode, not the best. The repo holds four weight files with four input sizes (10, 12, 13, 15), which means at least four state definitions were trained. Nothing records which scored what.
+
+I tried to replay the old no-ghost environment under random actions. `get_state()` raised `IndexError` on its move-flag line, which indexes `board[tileX][tileY+1]`, while `step()` indexes `board[tileY][tileX]`. A usable measurement of the old agents would need the old environment repaired first, so I have not made one.
+
+### Causes found by reading the code
+
+1. Setup B builds a target network and defines `update_target_network()`, but the training loop never calls it. Targets come from the random initial weights for the whole run.
+2. Setup B marks the 100-step cap as `done=True`, the same flag as eating the pellet, so the learner cannot tell a timeout from a success.
+3. The move flags in B use `board[col][row]` while the rest of the file uses `board[row][col]`. The pellet "vertical" and "horizontal" signs look swapped for the same reason.
+4. In A the exploration floor line assigns `self.espilon`, a typo, so epsilon has no floor and keeps shrinking.
+5. In B's environment, `get_state()` sets the "closer to pellet" flag as a side effect, `step()` reads it later, and `get_state()` runs three times per step. The +2 reward may compare a distance with itself. I could not run the old environment to confirm.
+6. A has no target network. The same network produces the prediction and the target.
+7. A feeds raw pixel coordinates (values up to about 700) into the network unscaled.
+
+### Comparison
+
+No numbers exist, so no quantitative comparison is possible. The PPO entries below start from the baselines instead. Design differences carried forward: a target-free learner became an on-policy one, the 100-step cap became a proper time limit (truncation), and state became a tested, scaled observation.
+
+## Entry 2: MaskablePPO, vector observation, `reach_target`
+
+### Implementation
+
+`train.py` runs sb3-contrib MaskablePPO. The agent decides once per tile (about 13 frames). Illegal moves get a logit of minus infinity from the action mask.
+
+- Observation: 60 floats in [-1, 1] (tile, direction, offset, open flags, nearest-pellet direction and distance by BFS, 4 ghosts, power, pellets left, lives).
+- Rewards: pellet +1, power pellet +2, ghost +4, life lost -10, win +20. No shaping. Training scales them by 0.1.
+- Network 64-64 MLP. 8 environments run one after another. n_steps 512, batch 256, 10 epochs, lr 3e-4, gamma 0.99, GAE lambda 0.95, entropy coefficient 0.01.
+- Evaluation: seeds 1000+, real rewards, argmax actions.
+
+### Results (seed 0, 300k steps, about 4 minutes)
+
+| steps | win rate | mean frames |
+|---|---|---|
+| 20k | 36% | 1045 |
+| 40k | 100% | 249 |
+| 300k | 100% | 249 |
+
+On 100 fresh episodes the best model wins 100% with 241.7 frames.
+
+### Comparison
+
+| | return | win rate | frames |
+|---|---|---|---|
+| random legal | 1.7 | 8% | 1444 |
+| greedy_pellet | 21 | 100% | 241 |
+| PPO vector | 21 | 100% | 241.7 |
+
+The agent matches the hand-written agent after about 40k steps. The nearest-pellet slot in the observation points at the target, so this run shows that the environment, mask and rewards work. It does not show navigation skill.
+
+## Entry 3: MaskablePPO, vector observation, `clear_pellets`
+
+Setup as entry 2. Trained from scratch, 600k steps, 30 evaluation episodes.
+
+### Results
+
+Return 264 and 100% wins at every evaluation from the first one (50k steps). Frames 4104 (equal to greedy), then 4034 from 300k steps.
+
+### Comparison
+
+| | return | win rate | frames |
+|---|---|---|---|
+| random legal | 60 | 0% | hits the 7200 limit |
+| greedy_pellet | 264 | 100% | 4104 |
+| PPO vector | 264 | 100% | 4034 |
+
+The agent matches greedy and clears the board 1.7% faster. Same caveat as entry 2: the observation names the direction to the nearest pellet. Without ghosts every episode repeats, so the 30 evaluations were one episode.
+
+Versus entry 2: the first evaluation (50k steps) already showed full score, so the harder stage did not need more steps than entry 2's 40k by this measure. Entry 2 evaluated every 20k and this entry every 50k, so the gap is within one evaluation interval.
+
+## Entry 4: MaskablePPO, grid observation, `reach_target`
+
+### Implementation
+
+Everything from entry 2 except the observation and network. The observation holds 10 layers of 31 x 28 (walls, pellets, power pellets, Pac-Man, dangerous ghosts, frightened ghosts, eaten ghosts, power left, lives, heading). It contains no direction, distance or path. A CNN (`GridCNN`, 976,096 parameters) reads it. Reason: the BFS hint in entries 2 and 3 hands the agent the algorithm, so this run removes it.
+
+### Results (seed 0, 1M steps, about 40 minutes at 435 steps/s)
+
+3% wins at 50k steps, flat until about 300k, 100% on the 30-episode check at 800k. On 100 fresh episodes the final model wins 99% (259.6 frames, one timeout); `best.zip` wins 98% (273.9 frames).
+
+### Comparison with entry 2
+
+| | vector | grid |
+|---|---|---|
+| steps to 100% | about 40k | about 800k (20x) |
+| wins, 100 fresh episodes | 100% | 99% |
+| frames per win | 241.7 | 259.6 (7% more) |
+| training speed | about 2000 steps/s | 435 steps/s (4.6x slower) |
+| wall time to solve | about 20 seconds | about 30 minutes |
+
+The agent learns navigation from the map alone. It pays for the missing hint with 20x the steps and slightly longer routes.
+
+## Entry 5: MaskablePPO, grid observation, `clear_pellets`
+
+### Implementation
+
+Entry 4 setup, resumed from the entry 4 weights, 2M more steps (about 75 minutes), 50 evaluation episodes every 50k steps.
+
+### Results
+
+No board cleared in any of the 40 deterministic evaluations (0% wins, every episode ran to the 7200-frame limit).
+
+| deterministic evaluation | value |
+|---|---|
+| return range | 1 to 236 |
+| median / mean | 57 / 78.7 |
+| evaluations at 200 or higher | 4 of 40 |
+| evaluations below 50 | 19 of 40 |
+| best | 236 (96.7% of pellets), at 1.8M steps |
+| final | 1 |
+
+The curve swings between good and collapsed from one checkpoint to the next.
+
+### Diagnosis
+
+I replayed `best.zip` and the final model with argmax actions and with sampled actions.
+
+| model | mode | outcome |
+|---|---|---|
+| best (236) | argmax | eats 236 pellets by step 309, then bounces A-B-A-B for the remaining 257 steps with 8 pellets left (nearest 7 tiles away) |
+| best | sampled, 4 episodes | 2, 9, 2, 2 pellets left; return 247, 99.2% of pellets, 1 win in 4 |
+| final | argmax | bounces between two tiles from step 0, 244 pellets left, nearest 1 tile away |
+| final | sampled | 6, 9, 10, 26 pellets left |
+
+Windowed over the whole episode, `best.zip` shows a bounce fraction of 0.00 to 0.04 until its last pellet, then 0.61 and 1.00. The stall starts when no pellet is near.
+
+Also found: on a ghostless stage nothing is random, so all 50 argmax evaluation episodes were the same trajectory. Every pellet fraction in the curve is a multiple of 1/244. The argmax policy flips between playing and bouncing after small weight changes, so the curve overstates the instability and the sampled policy plays much better. Commit `26378b1` adds sampled evaluation and a stall counter.
+
+### Comparison with entries 3 and 4
+
+| | vector clear_pellets | grid clear_pellets |
+|---|---|---|
+| steps to first full score | 50k | not reached (2M) |
+| best argmax return | 264 | 236 |
+| wins (argmax) | 100% | 0% |
+| sampled best, 4 episodes | not measured | 247, 25% wins |
+
+Entry 4 solved a task with one pellet in under a million steps. Entry 5 has 244 pellets and a far endgame: 40x more steps than the vector agent's first full clear, and still no stable clear.
+
+### Next
+
+Researcher shortlist: sampled evaluation (done), a small per-step cost (needs owner approval, it adds a reward term), varied starts (done, entry 6), a separate value head.
+
+## Entry 6 (in progress): grid, `clear_pellets_varied`, judged on `clear_pellets`
+
+Opt-in `random_start` (Pac-Man starts on a random reachable tile) and `pellet_keep_min=0.2` (each episode keeps a random 20% to 100% of the pellets). Reviewed in one round (`671e109`, `b5377da`). Run: resume from the entry 4 weights, 2M steps, `--eval-stage clear_pellets`, output `runs/clear_varied_grid_resume_s0`. Fill in results and comparison to entry 5 when it finishes.
