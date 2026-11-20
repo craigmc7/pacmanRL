@@ -217,4 +217,67 @@ Entry 4 solved a task with one pellet in under a million steps. Entry 5 has 244 
 
 ### Next
 
-Researcher shortlist: sampled evaluation (done), a small per-step cost (needs owner approval, it adds a reward term), varied starts (code done; the training run gets its own entry once it finishes), a separate value head.
+Researcher shortlist: sampled evaluation (done), a small per-step cost (needs owner approval, it adds a reward term), varied starts (done, see entry 6), a separate value head.
+
+## Entry 6: MaskablePPO, grid observation, `clear_pellets_varied`
+
+### Implementation
+
+Entry 5 setup with one change to the training stage. Training runs on `clear_pellets_varied`: each episode starts Pac-Man on a random reachable tile and keeps a random 20% to 100% of the pellets (`671e109`). Evaluation uses plain `clear_pellets`, with the sampled and argmax modes from `26378b1` and `--eval-stage` from `b5377da`. The run resumed from the entry 4 weights (the `reach_target` grid agent), as entry 5 did, for 2M steps (about 100 minutes), 50 evaluation episodes every 50k steps. One seed.
+
+### Results
+
+The average sampled win rate climbed in each block of five evaluations (250k steps):
+
+| steps | 0-250k | 250-500k | 500-750k | 750k-1M | 1-1.25M | 1.25-1.5M | 1.5-1.75M | 1.75-2M |
+|---|---|---|---|---|---|---|---|---|
+| sampled wins | 0% | 2% | 4% | 30% | 27% | 49% | 76% | 96% |
+| sampled return | 150 | 216 | 229 | 245 | 242 | 238 | 248 | 262 |
+| argmax return | 97 | 69 | 79 | 80 | 89 | 135 | 150 | 158 |
+
+The first 100% sampled evaluation came at 1.75M steps, and the 1.8M and 1.95M evaluations repeated it. `best.zip` is the 1.75M model (the best sampled return, with ties not replacing it). The argmax policy cleared the board in three evaluations (1.7M, 1.8M, 1.95M) and scored 68 at the end.
+
+Fresh evaluation, 100 episodes on `clear_pellets` (seeds 1000 and up). Return, wins, mean frames:
+
+| model | sampled | argmax |
+|---|---|---|
+| varied `best.zip` | 263.8, 99%, 4,271 | 242, 0%, 7,200 |
+| varied `model.zip` (final) | 263.3, 97%, 4,877 | 68, 0%, 7,200 |
+
+The argmax rows are one trajectory repeated, since the stage has no randomness.
+
+### Comparison
+
+| | return | wins | mean frames |
+|---|---|---|---|
+| greedy_pellet (uses the BFS hint) | 264 | 100% | 4,104 |
+| entry 3, vector PPO (BFS hint, argmax) | 264 | 100% | 4,034 |
+| entry 5, old grid `best.zip` (sampled) | 243.4 | 10% | 7,077 |
+| entry 5, old grid final (sampled) | 237.6 | 3% | 7,144 |
+| entry 6, varied `best.zip` (sampled) | 263.8 | 99% | 4,271 |
+| entry 6, varied final (sampled) | 263.3 | 97% | 4,877 |
+
+- The grid agent now clears the board 97% to 99% of the time under sampling with no pathfinding hint, against 3% to 10% for the old run on the same metric. Its routes are 4% slower than the BFS-hinted greedy agent (4,271 frames against 4,104).
+- The sampled stall fraction fell from 0.13 to 0.20 (entry 5) to 0.06 (best) and 0.12 (final).
+- The earlier 4-episode replay of the old best model showed 1 win in 4. The 100-episode figure is 10%, which shows how little 4 episodes can say.
+- Cost against entry 3: the vector agent reached full score in 50k steps. This agent took about 1.75M, 35 times as many.
+
+### Forgetting
+
+The same `reach_target` re-test as entry 5 (100 episodes, argmax and sampled wins):
+
+| model | argmax | sampled |
+|---|---|---|
+| entry 4 (starting weights) | 99% | 97% |
+| entry 5 best / final | 11% / 2% | 23% / 8% |
+| entry 6 best / final | 16% / 26% | 47% / 61% |
+
+The varied run kept more of the one-pellet skill, but still lost much of it. It also cleared the full board, so the endgame stall went away without recovering the old `reach_target` score. This weakens the reading in entry 5 that the stall came from forgetting the lone-pellet skill. The data does not say what removed it.
+
+### Diagnosis
+
+The only training change from entry 5 is the varied stage, so the improvement points to varied starts and thinned boards: they put sparse, scattered endgame states in front of the agent from step 0. The gains came late (wins above 50% only after 1.4M steps). Open points: one seed, no ablation of random start against thinning, and the argmax policy still stalls at many checkpoints. The model saved as best stalls under argmax and clears under sampling, so run it with sampling.
+
+### Next
+
+Test seeds and the two varied-start parts separately. Then `one_ghost`, resuming from this agent, against the bars of 249 (greedy_pellet) and 271 (greedy_flee). Cheap ideas for the argmax instability: a moving average of the weights, a trail plane, a reversal cost (new reward term, needs owner approval).
