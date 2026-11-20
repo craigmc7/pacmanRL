@@ -24,6 +24,29 @@ A clean clear of `clear_pellets` scores 264 (244 pellets plus the +20 win bonus)
 - **Argmax and sampled evaluation**: argmax always takes the highest-probability move. Sampled draws a move from the probabilities, as PPO does while training.
 - **Stall fraction**: the share of decisions that return to the tile Pac-Man was on two decisions earlier (the A-B-A-B bounce).
 
+## How training works
+
+`train.py` repeats one lap until the step budget runs out. A lap has three parts.
+
+1. **Play.** 8 copies of the game run one after another, 512 decisions each, so a lap collects 4,096 decisions. At each decision the game builds the observation and the legal-move mask. The network turns the observation into probabilities over the legal directions, and the agent samples one. The game then runs until Pac-Man reaches the next tile centre (about 13 frames) and pays the reward: pellet +1, power pellet +2, ghost +4, life lost -10, win +20. Training scales rewards by 0.1.
+2. **Score.** The network also outputs a value: its guess of the future reward from the current position. For each decision, the reward that actually followed is compared with that guess. A better outcome gives the move a positive advantage and a worse one a negative advantage. Reward far in the future counts for less (gamma 0.99).
+3. **Adjust.** PPO changes the network so moves with positive advantage become more likely, moves with negative advantage less likely, and the value guesses more accurate. A clip limits how far one update can move the policy. The same 4,096 decisions are reused for 10 passes in batches of 256, then discarded.
+
+Settings: learning rate 3e-4, GAE lambda 0.95, entropy coefficient 0.01 (a small reward for staying uncertain, which keeps exploration alive). A run of 2M decisions is about 490 laps.
+
+**Evaluation.** Every 50,000 decisions the run pauses and tests the current network on the evaluation stage with seeds 1000 and up, which training never uses, and with real rewards. It scores two ways, argmax and sampled, and appends both to `curve.csv`. The best sampled return saves `best.zip`. The final network saves `model.zip`.
+
+**Stages and resuming.** A stage is the game with parts switched off (`curriculum.py`). `--resume` loads an earlier model's weights onto a new stage, so the agent keeps what it learned. `--eval-stage` lets a run train on one stage and be judged on another, as the varied-starts run does.
+
+| piece | job |
+|---|---|
+| Environment | the game as a loop: action in, observation and reward out |
+| Mask | blocks impossible moves |
+| Reward | the only teaching signal, with no hints about where to go |
+| Network | MLP (vector) or CNN (grid); holds everything the agent has learned |
+| PPO | the update rule |
+| Evaluation | a scorecard on unseen seeds |
+
 ## Entry 1: the earlier DQN and PPO attempts (branch `main`)
 
 ### Implementation
