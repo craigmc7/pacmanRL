@@ -138,6 +138,34 @@ class TestResume(unittest.TestCase):
                 rows = list(csv.reader(f))
             self.assertEqual(int(rows[1][0]), 512)    # counts from 0 in the new run
 
+    def test_eval_stage_recorded_and_used_by_load_and_eval(self):
+        # Default: eval stage = training stage. Explicit --eval-stage is recorded and then used
+        # by --load-and-eval; an explicit --stage still overrides; old config.json (no key) works.
+        self.assertEqual(train.parse_args(["--stage", "reach_target", "--out", "x"]).eval_stage,
+                         "reach_target")
+        with tempfile.TemporaryDirectory() as a:
+            self._train(["--stage", "clear_pellets_varied", "--eval-stage", "reach_target",
+                         "--timesteps", "512", "--out", a])
+            with open(os.path.join(a, "config.json")) as f:
+                cfg = json.load(f)
+            self.assertEqual((cfg["stage"], cfg["eval_stage"]), ("clear_pellets_varied", "reach_target"))
+            model = os.path.join(a, "model.zip")
+            seen = []
+            real = train.eval_model
+            train.eval_model = lambda m, stage, *a, **k: seen.append(stage) or {"x": 0.0}
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    train.main(["--load-and-eval", model])
+                    train.main(["--load-and-eval", model, "--stage", "clear_pellets"])
+                    del cfg["eval_stage"]                                  # an old config.json
+                    with open(os.path.join(a, "config.json"), "w") as f:
+                        json.dump(cfg, f)
+                    train.main(["--load-and-eval", model])
+            finally:
+                train.eval_model = real
+            self.assertEqual(seen, ["reach_target"] * 2 + ["clear_pellets"] * 2
+                             + ["clear_pellets_varied"] * 2)
+
     def test_resume_obs_mismatch_exits_with_error(self):
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
             self._train(["--stage", "reach_target", "--timesteps", "512", "--out", a])

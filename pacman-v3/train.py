@@ -184,7 +184,7 @@ def train(args):
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "config.json"), "w") as f:
         json.dump({**vars(args), "resumed_from": args.resume}, f, indent=2)
-    cb = EvalCallback(args.out, args.stage, args.eval_every, args.eval_episodes, args.max_frames,
+    cb = EvalCallback(args.out, args.eval_stage, args.eval_every, args.eval_episodes, args.max_frames,
                       args.obs)
     # reset_num_timesteps=True even on resume: the counter (and curve.csv) restart at 0, so
     # --timesteps is simply "how many steps this run takes", the same meaning as a fresh run.
@@ -206,7 +206,9 @@ def read_config(model_path):
 def load_and_eval(args):
     cfg = read_config(args.load_and_eval)
     obs = args.obs or cfg.get("obs", "vector")       # explicit --obs wins over config.json
-    stage = args.stage or cfg.get("stage")
+    # Which stage to judge on: an explicit flag, else the one recorded at training time (the eval
+    # stage, which may differ from the training stage), else the training stage (old config.json).
+    stage = args.stage or args.eval_stage or cfg.get("eval_stage") or cfg.get("stage")
     if not stage:
         raise SystemExit("error: --stage is required (no config.json beside the model)")
     # SECURITY: sb3's load_from_zip_file reads the network WEIGHTS with torch.load(weights_only=True)
@@ -226,6 +228,9 @@ def load_and_eval(args):
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--stage", choices=list(curriculum.STAGES), help="required unless --load-and-eval finds config.json")
+    p.add_argument("--eval-stage", choices=list(curriculum.STAGES), default=None,
+                   help="stage for the periodic eval / best.zip (default: --stage). Train on a varied "
+                        "stage, judge on the real task. With --load-and-eval: default = config.json's")
     p.add_argument("--obs", choices=["vector", "grid"], default=None,
                    help="observation (training default vector; with --load-and-eval default = config.json)")
     p.add_argument("--timesteps", type=int, default=300_000)
@@ -257,6 +262,7 @@ def parse_args(argv=None):
             p.error("--out is required when training")
         if not args.stage:
             p.error("--stage is required when training")
+        args.eval_stage = args.eval_stage or args.stage    # resolved here so config.json records it
         if args.resume:
             args.obs = args.obs or read_config(args.resume).get("obs", "vector")
         else:
