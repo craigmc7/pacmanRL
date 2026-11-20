@@ -44,17 +44,19 @@ CURVE_FIELDS = ["timesteps", "mean_return", "win_rate", "pellet_fraction", "mean
 SAMPLE_SEED = 12345   # fixed torch seed for sampled evaluation: same weights -> same numbers
 
 
-def scaled_rewards(scale):
+def scaled_rewards(scale, overrides=None):
     """REWARDS * scale, same keys. WHY: a clean clear returns about +264 against only -10 for a
     death; returns that large make the value targets hard to fit. Scaling every reward by the same
     factor keeps the incentives identical but brings returns to a range PPO handles well. Only
     training sees the scaled values; evaluation uses the real REWARDS, so numbers stay comparable
-    with run_baselines.py."""
-    return {k: v * scale for k, v in REWARDS.items()}
+    with run_baselines.py. `overrides` ({key: real unscaled value}) replaces REWARDS entries BEFORE
+    scaling, e.g. {'life_lost': -50} with scale 0.1 trains at -5 (training-only experiments)."""
+    return {k: v * scale for k, v in {**REWARDS, **(overrides or {})}.items()}
 
 
-def make_vec_env(stage, n_envs, seed, reward_scale, max_frames=None, obs="vector"):
-    overrides = {"rewards": scaled_rewards(reward_scale), "obs_mode": obs}
+def make_vec_env(stage, n_envs, seed, reward_scale, max_frames=None, obs="vector",
+                 reward_overrides=None):
+    overrides = {"rewards": scaled_rewards(reward_scale, reward_overrides), "obs_mode": obs}
     if max_frames is not None:
         overrides["max_frames"] = max_frames
     # Each env gets its own seed (first reset), so the envs do not play identical games.
@@ -176,7 +178,9 @@ def apply_torch_threads(n):
 
 def train(args):
     apply_torch_threads(args.torch_threads)
-    env = make_vec_env(args.stage, args.n_envs, args.seed, args.reward_scale, args.max_frames, args.obs)
+    life = getattr(args, "life_lost_reward", None)
+    env = make_vec_env(args.stage, args.n_envs, args.seed, args.reward_scale, args.max_frames, args.obs,
+                       None if life is None else {"life_lost": life})
     if args.resume:
         model = load_for_resume(args, env)
     else:
@@ -265,6 +269,9 @@ def parse_args(argv=None):
                         "ADDITIONAL steps, curve.csv counts from 0; hyperparameter flags given "
                         "explicitly override the saved ones (net-arch cannot change)")
     p.add_argument("--reward-scale", type=float, default=0.1)
+    p.add_argument("--life-lost-reward", type=float, default=None,
+                   help="TRAINING-only life_lost reward in real units (e.g. -50; reward-scale applies "
+                        "on top). Evaluation always uses the real REWARDS. Default: unchanged")
     p.add_argument("--n-steps", type=int, default=None, help="per env")
     p.add_argument("--batch-size", type=int, default=None)
     p.add_argument("--n-epochs", type=int, default=None)

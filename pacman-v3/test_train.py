@@ -27,6 +27,25 @@ class TestTrain(unittest.TestCase):
         for k in REWARDS:
             self.assertAlmostEqual(s[k], REWARDS[k] * 0.1)
 
+    def test_life_lost_override_scaled_and_training_only(self):
+        s = train.scaled_rewards(0.1, {"life_lost": -50})
+        self.assertAlmostEqual(s["life_lost"], -5.0)
+        for k in REWARDS:
+            if k != "life_lost":
+                self.assertAlmostEqual(s[k], REWARDS[k] * 0.1)
+        self.assertEqual(train.scaled_rewards(0.1), {k: v * 0.1 for k, v in REWARDS.items()})
+        # training env carries the override; the real REWARDS (used by eval) is untouched
+        env = train.make_vec_env("reach_target", 1, 0, 0.1, reward_overrides={"life_lost": -50})
+        self.assertAlmostEqual(env.envs[0].unwrapped.rewards["life_lost"], -5.0)
+        self.assertEqual(REWARDS["life_lost"], -10)
+        # eval path builds plain stage envs (no override)
+        plain = train.curriculum.make_env("reach_target", seed=0)
+        self.assertEqual(plain.unwrapped.rewards["life_lost"], -10)
+        # flag is parsed and recorded in config via vars(args)
+        a = train.parse_args(["--stage", "reach_target", "--out", "x", "--life-lost-reward", "-50"])
+        self.assertEqual(vars(a)["life_lost_reward"], -50.0)
+        self.assertIsNone(train.parse_args(["--stage", "reach_target", "--out", "x"]).life_lost_reward)
+
     def test_smoke_train_save_load_eval(self):
         with tempfile.TemporaryDirectory() as out:
             args = train.parse_args(["--stage", "reach_target", "--timesteps", "2048", "--n-envs", "2",
