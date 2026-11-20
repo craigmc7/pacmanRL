@@ -22,6 +22,11 @@ STAGES = {
     # late-game states (few, far-away pellets) get practised. Judge on plain clear_pellets.
     "clear_pellets_varied": (GameConfig(num_ghosts=0, lives=1, power_pellets=False, pellets="all",
                                         random_start=True, pellet_keep_min=0.2), 7200),
+    # Ablation of clear_pellets_varied: each option alone, to see which one does the work.
+    "clear_pellets_random_start": (GameConfig(num_ghosts=0, lives=1, power_pellets=False, pellets="all",
+                                              random_start=True, pellet_keep_min=1.0), 7200),
+    "clear_pellets_thinned": (GameConfig(num_ghosts=0, lives=1, power_pellets=False, pellets="all",
+                                         random_start=False, pellet_keep_min=0.2), 7200),
     "one_ghost":     (GameConfig(num_ghosts=1, lives=3, power_pellets=True, pellets="all"), 7200),
     "full_game":     (GameConfig(num_ghosts=4, lives=3, power_pellets=True, pellets="all"), 7200),
 }

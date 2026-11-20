@@ -65,6 +65,7 @@ machine; random presses on ~1 frame in 10, 30k ticks, reset at game over):
 - A scripted agent following the observation's nearest-pellet direction wins `reach_target` on 10 of 10 seeds.
 - Varied starts (opt-in, default off, only with `num_ghosts=0` and `pellets="all"`): `GameConfig(random_start=True)` puts Pac-Man, centred, on a random walkable tile reachable (BFS) from the normal start (never the cage or void); `pellet_keep_min=m` keeps a random fraction Uniform(m, 1) of the pellets (at least 1, none on the start tile). Both draw from the game's seeded rng after the ghosts, so default games and the golden traces are unchanged.
 - Why: on plain `clear_pellets` nothing is random, so late-game states (few, far-away pellets) are rarely practised and the grid agent bounces A-B-A-B near the end. Preset `clear_pellets_varied` (random_start, keep_min 0.2) is for TRAINING only; judge on `clear_pellets`. `run_baselines.py` still prints the 4 original stages.
+- Ablation presets (training only): `clear_pellets_random_start` (random start tile, all pellets) and `clear_pellets_thinned` (normal start, random 20-100% of pellets). `clear_pellets_varied` turns both options on and took the grid agent from ~10% to 99% wins; these two switch on one each, to show which one does the work.
 
 ## Stage 7 baselines
 `python pacman-v3/run_baselines.py` (100 episodes, seeds 0-99; agents use the same observation and mask as a learner). Return mean (win rate), frames per episode:

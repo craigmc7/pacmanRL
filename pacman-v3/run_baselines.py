@@ -21,8 +21,8 @@ COLUMNS = (("mean_return", "ret"), ("std_return", "std"), ("min_return", "min"),
            ("p95_frames", "p95fr"))
 
 
-# clear_pellets_varied is a training-only variant of clear_pellets; the table stays at 4 stages.
-TABLE_STAGES = [s for s in curriculum.STAGES if s != "clear_pellets_varied"]
+# The clear_pellets_* variants are training-only; the table stays at 4 stages.
+TABLE_STAGES = [s for s in curriculum.STAGES if not s.startswith("clear_pellets_")]
 
 
 def main(argv=None):

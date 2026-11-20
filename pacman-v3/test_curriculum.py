@@ -12,6 +12,7 @@ from config import GameConfig  # noqa: E402
 from curriculum import STAGES, make_env  # noqa: E402
 import features  # noqa: E402
 import tiles  # noqa: E402
+from board import boards  # noqa: E402
 from features import OBS_SIZE, MAX_DIST  # noqa: E402
 from test_game_config import walk_distances  # noqa: E402
 
@@ -139,6 +140,38 @@ class CurriculumTest(unittest.TestCase):
                 self.assertTrue(last[2] or last[3])
         self.assertEqual(STAGES["clear_pellets"][0], GameConfig(
             num_ghosts=0, lives=1, power_pellets=False, pellets="all"))   # untouched
+
+    def test_ablation_presets_play_to_the_end_with_legal_moves(self):
+        for name in ("clear_pellets_random_start", "clear_pellets_thinned"):
+            with self.subTest(stage=name):
+                env = make_env(name)
+                self.assertEqual(env.max_frames, 7200)
+                last = None
+                for last in random_run(env, 0, 10_000):
+                    self.assertTrue(env.action_masks().any())
+                self.assertTrue(last[2] or last[3])
+
+    def test_random_start_preset_varies_start_and_keeps_all_pellets(self):
+        env = make_env("clear_pellets_random_start")
+        total = sum(t in (7, 8) for row in boards for t in row)   # power pellets become normal ones
+        starts = set()
+        for seed in range(30):
+            info = env.reset(seed=seed)[1]
+            self.assertEqual(info["pellets_left"], total)
+            starts.add(tiles.true_tile(env.game.player.x, env.game.player.y))
+        self.assertGreater(len(starts), 10)
+
+    def test_thinned_preset_normal_start_and_varying_fraction(self):
+        env = make_env("clear_pellets_thinned")
+        total = sum(t in (7, 8) for row in boards for t in row)
+        fractions = set()
+        for seed in range(30):
+            info = env.reset(seed=seed)[1]
+            self.assertEqual(tiles.true_tile(env.game.player.x, env.game.player.y), (14, 23))
+            frac = info["pellets_left"] / total
+            self.assertTrue(0.2 - 0.01 <= frac <= 1.0)
+            fractions.add(round(frac, 2))
+        self.assertGreater(len(fractions), 10)
 
     def test_random_agents_end_without_error(self):
         for name in ("one_ghost", "full_game"):
