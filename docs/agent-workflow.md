@@ -87,6 +87,27 @@ The task was a pure refactor. The reviewer flagged that `pacmanGame.py` also los
 **9. The reviewer who mutated the code (Stage 7, `671e109`).**
 For the varied-starts change the reviewer exported the commit and ran all 298 possible start tiles through the env for 60 random legal steps each (no empty masks, no bad observations). Then it broke the feature on purpose. Shifting the start x by one pixel failed exactly one test. Removing the start-pellet cleanup failed exactly one test. That told the owner the tests bite.
 
+## Where the owner challenged the orchestrator
+
+The agents do the work, and the owner steers it. These are the moments where the owner's challenge changed the outcome. Each one is also a place the review loop could not help, because the error sat in the orchestrator's design or claim, not in a commit.
+
+**Corrections where the orchestrator was wrong**
+
+1. **The mask assumed "keep going" is always legal.** The owner pointed out that a wall ahead stops Pac-Man. The mask now closes a direction when the neighbouring tile is a wall.
+2. **A plan change presented as no change.** The orchestrator put a frame-skip step into the plan and described it as nothing changing. The owner had read the plan as decisions at junctions only, said they never approved the change, and said the orchestrator should have corrected them. The env went back to decision-point stepping. The lesson: when a discussion changes the design, say so in plain words and ask.
+3. **A bug that was not a bug.** The orchestrator flagged `randint(0,4)` in the old agent as an off-by-one. The owner explained action 4 is a valid no-op, and that the orchestrator lacked context from the owner's earlier configurations. The owner then tested the other claims about the old code one at a time: whether the time limit counted as death, and what the missing epsilon floor does. Those two held up under reading the code, and the research log records them.
+4. **"Loop" was the wrong word.** The orchestrator said the stalled agent looped. The owner noticed that a run ending with 0 or 1 pellets eaten cannot be circling the maze, because a circuit passes pellets, so the agent had to be jiggling between two tiles. A replay confirmed the owner's reading, and the diagnosis changed from "loop" to "A-B-A-B reversal bounce".
+5. **"The best model is fine."** The orchestrator described only the final model as collapsed. The owner said `best.zip` collapses at the end too. The replay showed it eats 236 pellets, then bounces for the last 216 steps, so the fix list changed from "stop the collapse" to "fix the endgame".
+
+**Where the owner overrode a design** (details in `docs/decisions.md`)
+
+- Turn feel: rejected tile movement, proposed the queued-turn hybrid, made the queue cancellable and persistent.
+- Agent setup: agents live in `~/.claude`, project facts in `CLAUDE.md`, researcher on demand.
+- Original ghost behaviour: kept, because the owner had recreated it on purpose.
+- Cost: "wasting a ton of tokens" produced lean mode.
+- Queueing: the agent decides at the decision moment and does not queue.
+- Observation: the nearest-pellet hint was part of the approved plan. The owner challenged it as handing over an algorithm, and the grid observation replaced it.
+
 ## What review does not catch
 
 - **A wrong spec.** The owner corrected two design points before any reviewer saw code: the current direction is not always legal (a wall ahead stops Pac-Man), and the agent should decide at the decision moment instead of queueing turns. A reviewer judges code against the spec, so a spec error passes review.

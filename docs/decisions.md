@@ -2,6 +2,8 @@
 
 Decisions the owner made after a problem or choice came up, with the context that led to them. It leaves out the times the owner approved a recommendation with no discussion (installing dependencies, "yes, start training"). The orchestrator's own choices live in the commit messages and `docs/rl-plan.md`.
 
+Entries 2, 3, 4, 6, 10, 11, 12 and 14 are overrides: the owner rejected or reshaped what the orchestrator proposed or had already built. The corrections where the orchestrator was simply wrong are in `docs/agent-workflow.md`, under "Where the owner challenged the orchestrator".
+
 ## Phase 1: the game (2026-11-19, first session)
 
 **1. A game-only branch to learn from.**
