@@ -15,6 +15,15 @@ Baselines from `run_baselines.py` (100 episodes, seeds 0-99). They read the same
 
 A clean clear of `clear_pellets` scores 264 (244 pellets plus the +20 win bonus).
 
+## Terms used below
+
+- **PPO** (proximal policy optimisation): the learning algorithm. The agent plays episodes, then the network changes so moves that led to more reward become more likely, with a limit on how far one update can move it. We use the masked version from sb3-contrib, which gives illegal directions zero probability.
+- **Network**: the function PPO trains. It maps an observation to one score per direction (the policy) and one value estimate. The algorithm and the network are separate choices.
+- **MLP** (multi-layer perceptron): a stack of layers where every unit connects to every unit in the next layer. It sees its input as a flat list. The vector runs use two hidden layers of 64 units, 16,453 parameters in total (policy and value networks together).
+- **CNN** (convolutional network): slides small filters across a grid, so it sees each cell with its neighbours and finds the same pattern anywhere on the map. The grid runs use `GridCNN` with 976,096 parameters. With the policy and value heads the whole network has 1,042,533, about 63 times the MLP.
+- **Argmax and sampled evaluation**: argmax always takes the highest-probability move. Sampled draws a move from the probabilities, as PPO does while training.
+- **Stall fraction**: the share of decisions that return to the tile Pac-Man was on two decisions earlier (the A-B-A-B bounce).
+
 ## Entry 1: the earlier DQN and PPO attempts (branch `main`)
 
 ### Implementation
