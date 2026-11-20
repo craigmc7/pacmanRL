@@ -7,6 +7,9 @@ WHY MaskablePPO: the env publishes a legal-action mask (env.action_masks()); the
 never samples a wall, so it does not waste steps learning what the mask already knows.
 MaskablePPO finds `action_masks` on each env through the vec env by itself (no ActionMasker).
 
+--obs grid trains on the (10,31,28) maze planes with a small CNN (cnn_policy.py) instead of the
+60-float vector; --load-and-eval reads config.json beside the model for obs and stage.
+
 Output dir: config.json (all args), curve.csv (periodic evaluation), model.zip (final),
 best.zip (best eval return). runs/ and *.zip are git-ignored.
 """
@@ -23,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import curriculum  # noqa: E402
 from baselines import evaluate  # noqa: E402
+from cnn_policy import GridCNN  # noqa: E402
 from pacman_env import REWARDS  # noqa: E402
 
 from sb3_contrib import MaskablePPO  # noqa: E402
@@ -42,8 +46,8 @@ def scaled_rewards(scale):
     return {k: v * scale for k, v in REWARDS.items()}
 
 
-def make_vec_env(stage, n_envs, seed, reward_scale, max_frames=None):
-    overrides = {"rewards": scaled_rewards(reward_scale)}
+def make_vec_env(stage, n_envs, seed, reward_scale, max_frames=None, obs="vector"):
+    overrides = {"rewards": scaled_rewards(reward_scale), "obs_mode": obs}
     if max_frames is not None:
         overrides["max_frames"] = max_frames
     # Each env gets its own seed (first reset), so the envs do not play identical games.
@@ -61,15 +65,18 @@ class ModelAgent:
         return int(action)
 
 
-def eval_model(model, stage, episodes, max_frames=None):
-    overrides = {} if max_frames is None else {"max_frames": max_frames}
+def eval_model(model, stage, episodes, max_frames=None, obs="vector"):
+    overrides = {"obs_mode": obs}
+    if max_frames is not None:
+        overrides["max_frames"] = max_frames
     return evaluate(stage, ModelAgent(model), episodes, seed0=EVAL_SEED0, **overrides)["summary"]
 
 
 class EvalCallback(BaseCallback):
     """Every `every` timesteps: evaluate, print one line, append to curve.csv, keep best.zip."""
-    def __init__(self, out, stage, every, episodes, max_frames):
+    def __init__(self, out, stage, every, episodes, max_frames, obs="vector"):
         super().__init__()
+        self.obs = obs
         self.out, self.stage, self.every = out, stage, every
         self.episodes, self.max_frames = episodes, max_frames
         self.next_eval = every
@@ -87,7 +94,7 @@ class EvalCallback(BaseCallback):
         return True
 
     def run_eval(self):
-        s = eval_model(self.model, self.stage, self.episodes, self.max_frames)
+        s = eval_model(self.model, self.stage, self.episodes, self.max_frames, self.obs)
         row = [self.num_timesteps, s["mean_return"], s["win_rate"],
                s["mean_pellet_fraction"], s["mean_frames"]]
         with open(os.path.join(self.out, "curve.csv"), "a", newline="") as f:
@@ -103,31 +110,57 @@ def train(args):
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "config.json"), "w") as f:
         json.dump(vars(args), f, indent=2)
-    env = make_vec_env(args.stage, args.n_envs, args.seed, args.reward_scale, args.max_frames)
+    env = make_vec_env(args.stage, args.n_envs, args.seed, args.reward_scale, args.max_frames, args.obs)
     if args.resume:
         # sb3's load uses torch.load(weights_only=True) for the network weights.
         model = MaskablePPO.load(args.resume, env=env)
     else:
+        if args.obs == "grid":
+            # WHY 'CnnPolicy' + our extractor: checked in SB3 2.9.2, a float Box is not recognised
+            # as an image (is_image_space wants uint8), so obs reach the extractor untouched
+            # (no transpose, no /255). CnnPolicy just lets us plug GridCNN in; the policy/value
+            # heads are the default small ones on top of the 256 features (net_arch=[128]).
+            policy, policy_kwargs = "CnnPolicy", {
+                "features_extractor_class": GridCNN,
+                "features_extractor_kwargs": {"features_dim": 256},
+                "normalize_images": False, "net_arch": [128]}
+        else:
+            policy, policy_kwargs = "MlpPolicy", {"net_arch": list(args.net_arch)}
         model = MaskablePPO(
-            "MlpPolicy", env, seed=args.seed, verbose=0,
+            policy, env, seed=args.seed, verbose=0,
             n_steps=args.n_steps, batch_size=args.batch_size, n_epochs=args.n_epochs,
             # gamma is per DECISION step (~13 frames each): 0.99 looks ~100 steps = ~1300 frames ahead.
             gamma=args.gamma, gae_lambda=args.gae_lambda,
             learning_rate=args.learning_rate, ent_coef=args.ent_coef,
-            policy_kwargs={"net_arch": list(args.net_arch)})
-    cb = EvalCallback(args.out, args.stage, args.eval_every, args.eval_episodes, args.max_frames)
+            policy_kwargs=policy_kwargs)
+    cb = EvalCallback(args.out, args.stage, args.eval_every, args.eval_episodes, args.max_frames,
+                      args.obs)
     model.learn(total_timesteps=args.timesteps, callback=cb, reset_num_timesteps=not args.resume)
     model.save(os.path.join(args.out, "model.zip"))
     return model
 
 
+def read_config(model_path):
+    """config.json next to the model (train.py writes it), or {} if absent."""
+    path = os.path.join(os.path.dirname(os.path.abspath(model_path)), "config.json")
+    if not os.path.isfile(path):
+        return {}
+    with open(path) as f:
+        return json.load(f)
+
+
 def load_and_eval(args):
+    cfg = read_config(args.load_and_eval)
+    obs = args.obs or cfg.get("obs", "vector")       # explicit --obs wins over config.json
+    stage = args.stage or cfg.get("stage")
+    if not stage:
+        raise SystemExit("error: --stage is required (no config.json beside the model)")
     # SECURITY: sb3's load_from_zip_file reads network weights with torch.load(weights_only=True)
     # (checked in stable-baselines3 2.9.2), so a tampered .zip cannot run arbitrary pickle code
     # through the weights. Still only load files you made yourself.
     model = MaskablePPO.load(args.load_and_eval, device="cpu")
-    s = eval_model(model, args.stage, args.episodes, args.max_frames)
-    print(f"{args.load_and_eval} on {args.stage} ({args.episodes} episodes, seeds {EVAL_SEED0}+)")
+    s = eval_model(model, stage, args.episodes, args.max_frames, obs)
+    print(f"{args.load_and_eval} on {stage} [{obs}] ({args.episodes} episodes, seeds {EVAL_SEED0}+)")
     for k, v in s.items():
         print(f"  {k:22s} {v:10.3f}")
     return s
@@ -135,7 +168,9 @@ def load_and_eval(args):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--stage", required=True, choices=list(curriculum.STAGES))
+    p.add_argument("--stage", choices=list(curriculum.STAGES), help="required unless --load-and-eval finds config.json")
+    p.add_argument("--obs", choices=["vector", "grid"], default=None,
+                   help="observation (training default vector; with --load-and-eval default = config.json)")
     p.add_argument("--timesteps", type=int, default=300_000)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", default=None)
@@ -156,8 +191,12 @@ def parse_args(argv=None):
     p.add_argument("--load-and-eval", default=None, metavar="PATH", help="evaluate a saved model and exit")
     p.add_argument("--episodes", type=int, default=50, help="episodes for --load-and-eval")
     args = p.parse_args(argv)
-    if not args.load_and_eval and not args.out:
-        p.error("--out is required when training")
+    if not args.load_and_eval:
+        if not args.out:
+            p.error("--out is required when training")
+        if not args.stage:
+            p.error("--stage is required when training")
+        args.obs = args.obs or "vector"
     return args
 
 

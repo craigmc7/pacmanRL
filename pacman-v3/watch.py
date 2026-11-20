@@ -38,6 +38,16 @@ class _Restart(Exception):
     pass
 
 
+def resolve_obs(obs, model_path):
+    """'auto' -> obs recorded in config.json beside the model, else 'vector'."""
+    if obs != "auto":
+        return obs
+    if model_path and os.path.isfile(model_path):
+        import train
+        return train.read_config(model_path).get("obs", "vector")
+    return "vector"
+
+
 def load_model_agent(path):
     """Model file -> the same act wrapper train.py uses for evaluation. Only load files you made."""
     if not os.path.isfile(path):
@@ -150,10 +160,10 @@ class Viewer:
 
 
 def watch(stage, agent, agent_name, episodes=3, fps=60, seed=0, scale=1.0, max_seconds=None,
-          result_seconds=1.5):
+          result_seconds=1.5, obs_mode="vector"):
     """Play `episodes` episodes in a window; returns the list of per-episode result dicts."""
     viewer = Viewer(stage, agent_name, fps, scale, max_seconds, result_seconds)
-    viewer.env = env = curriculum.make_env(stage)
+    viewer.env = env = curriculum.make_env(stage, obs_mode=obs_mode)
     env.frame_callback = viewer.on_frame
     results = []
     try:
@@ -185,6 +195,9 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--stage", required=True, choices=list(curriculum.STAGES))
     p.add_argument("--model", default=None, help="MaskablePPO .zip (needed for --agent model)")
+    p.add_argument("--obs", default="auto", choices=["vector", "grid", "auto"],
+                   help="observation for a model agent; auto = config.json beside the model, else "
+                        "vector. Baseline agents always get the vector env (--obs is ignored).")
     p.add_argument("--agent", default="model", choices=["model", *AGENTS])
     p.add_argument("--episodes", type=int, default=3)
     p.add_argument("--fps", type=float, default=60)
@@ -202,9 +215,10 @@ def main(argv=None):
     args = parse_args(argv)
     model_path = os.path.abspath(args.model) if args.model else None   # before chdir
     agent = load_model_agent(model_path) if args.agent == "model" else AGENTS[args.agent]
+    obs = resolve_obs(args.obs, model_path) if args.agent == "model" else "vector"
     os.chdir(REPO_ROOT)    # so the relative asset paths work from any directory
     watch(args.stage, agent, args.agent, args.episodes, args.fps, args.seed, args.scale,
-          args.max_seconds, args.result_seconds)
+          args.max_seconds, args.result_seconds, obs)
 
 
 if __name__ == "__main__":
