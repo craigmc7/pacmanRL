@@ -39,6 +39,11 @@ class TestTrain(unittest.TestCase):
             with open(os.path.join(out, "curve.csv")) as f:
                 rows = list(csv.reader(f))
             self.assertEqual(rows[0], train.CURVE_FIELDS)
+            self.assertEqual(rows[0][:5], ["timesteps", "mean_return", "win_rate",
+                                           "pellet_fraction", "mean_frames"])   # old columns first
+            self.assertIn("sampled_mean_return", rows[0])
+            self.assertIn("stall_frac_sampled", rows[0])
+            self.assertTrue(all(len(r) == len(train.CURVE_FIELDS) for r in rows))
             self.assertGreaterEqual(len(rows), 2)
             with open(os.path.join(out, "config.json")) as f:
                 self.assertEqual(json.load(f)["stage"], "reach_target")
@@ -47,6 +52,9 @@ class TestTrain(unittest.TestCase):
                 train.main(["--load-and-eval", os.path.join(out, "model.zip"),
                             "--stage", "reach_target", "--episodes", "3"])
             self.assertIn("mean_return", buf.getvalue())
+            self.assertIn("deterministic", buf.getvalue())
+            self.assertIn("sampled", buf.getvalue())
+            self.assertIn("stall_frac", buf.getvalue())
 
     def test_grid_smoke_train_save_load_eval(self):
         with tempfile.TemporaryDirectory() as out:
@@ -68,6 +76,32 @@ class TestTrain(unittest.TestCase):
 
     def test_default_obs_is_vector(self):
         self.assertEqual(train.parse_args(["--stage", "reach_target", "--out", "x"]).obs, "vector")
+
+
+class StubModel:
+    """predict() like sb3's: first legal action when deterministic, a torch-RNG draw otherwise."""
+    def predict(self, obs, action_masks=None, deterministic=True):
+        legal = np.flatnonzero(action_masks)
+        if deterministic:
+            return legal[0], None
+        return legal[int(torch.randint(len(legal), (1,)))], None
+
+
+class TestSampledEval(unittest.TestCase):
+    def test_sampled_differs_is_reproducible_and_keeps_rng(self):
+        m = StubModel()
+        det = train.eval_model(m, "clear_pellets", 1, max_frames=600)
+        torch.manual_seed(7)
+        before = torch.get_rng_state()
+        samp = train.eval_model(m, "clear_pellets", 1, max_frames=600, deterministic=False)
+        self.assertTrue(torch.equal(before, torch.get_rng_state()))   # training RNG untouched
+        torch.manual_seed(99)
+        again = train.eval_model(m, "clear_pellets", 1, max_frames=600, deterministic=False)
+        self.assertEqual(samp, again)                                  # fixed seed: reproducible
+        self.assertNotEqual(det, samp)
+
+    def test_model_agent_default_is_deterministic(self):
+        self.assertTrue(train.ModelAgent(StubModel()).deterministic)
 
 
 class TestResume(unittest.TestCase):

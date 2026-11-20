@@ -11,7 +11,7 @@ MaskablePPO finds `action_masks` on each env through the vec env by itself (no A
 60-float vector; --load-and-eval reads config.json beside the model for obs and stage.
 
 Output dir: config.json (all args), curve.csv (periodic evaluation), model.zip (final),
-best.zip (best eval return). runs/ and *.zip are git-ignored.
+best.zip (best sampled eval return). runs/ and *.zip are git-ignored.
 """
 import argparse
 import csv
@@ -21,6 +21,7 @@ import sys
 import time
 
 import numpy as np
+import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -34,7 +35,12 @@ from stable_baselines3.common.callbacks import BaseCallback  # noqa: E402
 from stable_baselines3.common.vec_env import DummyVecEnv  # noqa: E402
 
 EVAL_SEED0 = 1000   # evaluation seeds 1000+, training seeds are --seed + env index (small numbers)
-CURVE_FIELDS = ["timesteps", "mean_return", "win_rate", "pellet_fraction", "mean_frames"]
+# The first five columns are the DETERMINISTIC evaluation (as in older curves); the rest are
+# the sampled evaluation and the stall measure (see EvalCallback.run_eval).
+CURVE_FIELDS = ["timesteps", "mean_return", "win_rate", "pellet_fraction", "mean_frames",
+                "sampled_mean_return", "sampled_win_rate", "sampled_pellet_fraction",
+                "sampled_mean_frames", "stall_frac_det", "stall_frac_sampled"]
+SAMPLE_SEED = 12345   # fixed torch seed for sampled evaluation: same weights -> same numbers
 
 
 def scaled_rewards(scale):
@@ -56,20 +62,33 @@ def make_vec_env(stage, n_envs, seed, reward_scale, max_frames=None, obs="vector
 
 
 class ModelAgent:
-    """Wraps a model as a baselines-style agent: act(obs, mask, rng) -> int, deterministic."""
-    def __init__(self, model):
+    """Wraps a model as a baselines-style agent: act(obs, mask, rng) -> int. deterministic=True
+    takes the argmax action; False samples from the policy, as PPO does while training."""
+    def __init__(self, model, deterministic=True):
         self.model = model
+        self.deterministic = deterministic
 
     def __call__(self, obs, mask, rng):
-        action, _ = self.model.predict(obs, action_masks=mask, deterministic=True)
+        action, _ = self.model.predict(obs, action_masks=mask, deterministic=self.deterministic)
         return int(action)
 
 
-def eval_model(model, stage, episodes, max_frames=None, obs="vector"):
+def eval_model(model, stage, episodes, max_frames=None, obs="vector", deterministic=True):
     overrides = {"obs_mode": obs}
     if max_frames is not None:
         overrides["max_frames"] = max_frames
-    return evaluate(stage, ModelAgent(model), episodes, seed0=EVAL_SEED0, **overrides)["summary"]
+    agent = ModelAgent(model, deterministic)
+    if deterministic:
+        return evaluate(stage, agent, episodes, seed0=EVAL_SEED0, **overrides)["summary"]
+    # Sampling draws from torch's global RNG. Seed it so the same weights always score the same,
+    # but put the training run's RNG state back afterwards so evaluating does not change training.
+    # (Not model.set_random_seed: that reseeds python/numpy/torch globally in the middle of training.)
+    saved = torch.get_rng_state()
+    torch.manual_seed(SAMPLE_SEED)
+    try:
+        return evaluate(stage, agent, episodes, seed0=EVAL_SEED0, **overrides)["summary"]
+    finally:
+        torch.set_rng_state(saved)
 
 
 class EvalCallback(BaseCallback):
@@ -84,8 +103,10 @@ class EvalCallback(BaseCallback):
         self.start = time.time()
 
     def _on_training_start(self):
-        with open(os.path.join(self.out, "curve.csv"), "w", newline="") as f:
-            csv.writer(f).writerow(CURVE_FIELDS)
+        path = os.path.join(self.out, "curve.csv")
+        if not os.path.exists(path):      # header only for a new file
+            with open(path, "w", newline="") as f:
+                csv.writer(f).writerow(CURVE_FIELDS)
 
     def _on_step(self):
         if self.num_timesteps >= self.next_eval:
@@ -94,15 +115,26 @@ class EvalCallback(BaseCallback):
         return True
 
     def run_eval(self):
+        # Both modes, same episodes. WHY: on ghostless stages nothing is random, so the
+        # deterministic eval is ONE trajectory (n=1) and the argmax policy can flip between
+        # "plays well" and an A-B-A-B bounce after a tiny weight change. Sampling, as PPO
+        # trains, shows what the policy actually does.
         s = eval_model(self.model, self.stage, self.episodes, self.max_frames, self.obs)
+        q = eval_model(self.model, self.stage, self.episodes, self.max_frames, self.obs,
+                       deterministic=False)
         row = [self.num_timesteps, s["mean_return"], s["win_rate"],
-               s["mean_pellet_fraction"], s["mean_frames"]]
+               s["mean_pellet_fraction"], s["mean_frames"],
+               q["mean_return"], q["win_rate"], q["mean_pellet_fraction"], q["mean_frames"],
+               s["stall_frac"], q["stall_frac"]]
         with open(os.path.join(self.out, "curve.csv"), "a", newline="") as f:
             csv.writer(f).writerow(row)
-        print(f"t={row[0]} return={row[1]:.1f} win={row[2]:.2f} pellets={row[3]:.2f} "
-              f"frames={row[4]:.0f} ({time.time() - self.start:.0f}s)", flush=True)
-        if s["mean_return"] > self.best:
-            self.best = s["mean_return"]
+        print(f"t={row[0]} det[ret={row[1]:.1f} win={row[2]:.2f} pel={row[3]:.2f} fr={row[4]:.0f} "
+              f"stall={row[9]:.2f}] samp[ret={row[5]:.1f} win={row[6]:.2f} pel={row[7]:.2f} "
+              f"fr={row[8]:.0f} stall={row[10]:.2f}] ({time.time() - self.start:.0f}s)", flush=True)
+        # best.zip is chosen on the SAMPLED return: the deterministic score can be one lucky or
+        # unlucky trajectory on ghostless stages (see above).
+        if q["mean_return"] > self.best:
+            self.best = q["mean_return"]
             self.model.save(os.path.join(self.out, "best.zip"))
 
 
@@ -181,11 +213,14 @@ def load_and_eval(args):
     # (checked in stable-baselines3 2.9.2), but the zip also holds a cloudpickled 'data' entry
     # that can run code when loaded. So only load zips you trained yourself.
     model = MaskablePPO.load(args.load_and_eval, device="cpu")
-    s = eval_model(model, stage, args.episodes, args.max_frames, obs)
     print(f"{args.load_and_eval} on {stage} [{obs}] ({args.episodes} episodes, seeds {EVAL_SEED0}+)")
-    for k, v in s.items():
-        print(f"  {k:22s} {v:10.3f}")
-    return s
+    out = {}
+    for mode, det in (("deterministic", True), ("sampled", False)):
+        out[mode] = s = eval_model(model, stage, args.episodes, args.max_frames, obs, deterministic=det)
+        print(f" {mode}:")
+        for k, v in s.items():
+            print(f"  {k:22s} {v:10.3f}")
+    return out
 
 
 def parse_args(argv=None):

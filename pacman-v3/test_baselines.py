@@ -11,7 +11,7 @@ import curriculum  # noqa: E402
 
 SUMMARY_KEYS = {"mean_return", "std_return", "min_return", "max_return", "win_rate",
                 "game_over_rate", "truncation_rate", "mean_steps", "mean_frames", "p95_frames",
-                "mean_pellet_fraction", "mean_ghosts_eaten"}
+                "mean_pellet_fraction", "mean_ghosts_eaten", "stall_frac"}
 
 
 class TestBaselines(unittest.TestCase):
@@ -35,6 +35,29 @@ class TestBaselines(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertEqual(set(a["summary"]), SUMMARY_KEYS)
         self.assertEqual(len(a["episodes"]["returns"]), 3)
+
+    def test_stall_frac_reverser_vs_forward(self):
+        state = {"last": None}
+
+        def reverser(obs, mask, rng):
+            """Always step back where it came from when legal (A-B-A-B)."""
+            back = None if state["last"] is None else state["last"] ^ 1
+            a = back if back is not None and mask[back] else int(np.flatnonzero(mask)[0])
+            state["last"] = a
+            return a
+
+        def never_reverses(obs, mask, rng):
+            return baselines._fallback(obs, mask, rng)   # random legal, prefers not to reverse
+
+        bounce = baselines.evaluate("clear_pellets", reverser, 1, max_frames=1500)
+        self.assertGreater(bounce["summary"]["stall_frac"], 0.9)
+        fwd = baselines.evaluate("clear_pellets", never_reverses, 2, max_frames=1500)
+        self.assertLess(fwd["summary"]["stall_frac"], 0.15)
+
+    def test_stall_fraction_helper(self):
+        self.assertEqual(baselines.stall_fraction([1, 2, 1, 2, 1]), 1.0)
+        self.assertEqual(baselines.stall_fraction([1, 2, 3, 4, 5]), 0.0)
+        self.assertEqual(baselines.stall_fraction([1, 2]), 0.0)
 
     def test_random_legal_all_stages(self):
         for stage in curriculum.STAGES:
