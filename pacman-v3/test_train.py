@@ -78,6 +78,21 @@ class TestTrain(unittest.TestCase):
         self.assertEqual(train.parse_args(["--stage", "reach_target", "--out", "x"]).obs, "vector")
 
 
+class TorchThreadsTest(unittest.TestCase):
+    def test_flag_parses_and_applies(self):
+        self.assertIsNone(train.parse_args(["--stage", "reach_target", "--out", "x"]).torch_threads)
+        args = train.parse_args(["--stage", "reach_target", "--out", "x", "--torch-threads", "1"])
+        self.assertEqual(args.torch_threads, 1)
+        before = torch.get_num_threads()
+        try:
+            train.apply_torch_threads(None)                  # None: leave torch alone
+            self.assertEqual(torch.get_num_threads(), before)
+            train.apply_torch_threads(args.torch_threads)
+            self.assertEqual(torch.get_num_threads(), 1)
+        finally:
+            torch.set_num_threads(before)
+
+
 class StubModel:
     """predict() like sb3's: first legal action when deterministic, a torch-RNG draw otherwise."""
     def predict(self, obs, action_masks=None, deterministic=True):

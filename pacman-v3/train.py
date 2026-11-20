@@ -157,7 +157,15 @@ def load_for_resume(args, env):
         raise SystemExit(f"error: cannot resume {args.resume} with --obs {args.obs} on this stage: {e}")
 
 
+def apply_torch_threads(n):
+    """WHY: PyTorch spreads the CNN over all cores by default, so two concurrent runs fight each
+    other and both slow down. --torch-threads N caps it. None leaves torch's default alone."""
+    if n is not None:
+        torch.set_num_threads(n)
+
+
 def train(args):
+    apply_torch_threads(args.torch_threads)
     env = make_vec_env(args.stage, args.n_envs, args.seed, args.reward_scale, args.max_frames, args.obs)
     if args.resume:
         model = load_for_resume(args, env)
@@ -204,6 +212,7 @@ def read_config(model_path):
 
 
 def load_and_eval(args):
+    apply_torch_threads(args.torch_threads)
     cfg = read_config(args.load_and_eval)
     obs = args.obs or cfg.get("obs", "vector")       # explicit --obs wins over config.json
     # Which stage to judge on: an explicit flag, else the one recorded at training time (the eval
@@ -254,6 +263,7 @@ def parse_args(argv=None):
     p.add_argument("--learning-rate", type=float, default=None)
     p.add_argument("--ent-coef", type=float, default=None)
     p.add_argument("--net-arch", type=int, nargs="+", default=[64, 64])
+    p.add_argument("--torch-threads", type=int, default=None, help="cap torch's CPU threads (default: torch's own)")
     p.add_argument("--load-and-eval", default=None, metavar="PATH", help="evaluate a saved model and exit")
     p.add_argument("--episodes", type=int, default=50, help="episodes for --load-and-eval")
     args = p.parse_args(argv)
