@@ -28,6 +28,11 @@ class GameConfig:
     # "all" or "single" (one randomly placed target pellet). "single" removes ALL power pellets
     # and makes the target a normal pellet, whatever power_pellets says.
     pellets: str = "all"
+    # Varied starts (opt-in, ghostless "all" stages only), so the agent practises more than the
+    # one fixed board: True = Pac-Man starts on a random reachable walkable tile; a value m < 1
+    # keeps a random fraction Uniform(m, 1) of the pellets (at least one, never on the start tile).
+    random_start: bool = False
+    pellet_keep_min: float = 1.0
 
     def __post_init__(self):
         if not isinstance(self.num_ghosts, int) or not 0 <= self.num_ghosts <= 4:
@@ -36,3 +41,14 @@ class GameConfig:
             raise ValueError(f"lives must be an int >= 1, got {self.lives!r}")
         if self.pellets not in ("all", "single"):
             raise ValueError(f"pellets must be 'all' or 'single', got {self.pellets!r}")
+        if not isinstance(self.random_start, bool):
+            raise ValueError(f"random_start must be a bool, got {self.random_start!r}")
+        if (isinstance(self.pellet_keep_min, bool) or not isinstance(self.pellet_keep_min, (int, float))
+                or not 0 < self.pellet_keep_min <= 1):
+            raise ValueError(f"pellet_keep_min must be a number in (0, 1], got {self.pellet_keep_min!r}")
+        if self.random_start or self.pellet_keep_min != 1.0:
+            # Ghost placement and danger with a moved Pac-Man / thinned maze are out of scope.
+            if self.num_ghosts != 0:
+                raise ValueError("random_start / pellet_keep_min need num_ghosts == 0")
+            if self.pellets != "all":
+                raise ValueError("random_start / pellet_keep_min need pellets == 'all'")

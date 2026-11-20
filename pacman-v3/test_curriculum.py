@@ -128,6 +128,18 @@ class CurriculumTest(unittest.TestCase):
         self.assertTrue(term or trunc)
         self.assertLess(info["pellets_left"], first // 2)
 
+    def test_varied_stage_env_runs_with_legal_moves(self):
+        env = make_env("clear_pellets_varied")
+        self.assertEqual(env.max_frames, 7200)
+        for seed in range(3):
+            last = None
+            for last in random_run(env, seed, 10_000):
+                self.assertTrue(env.action_masks().any())
+            if seed == 0:
+                self.assertTrue(last[2] or last[3])
+        self.assertEqual(STAGES["clear_pellets"][0], GameConfig(
+            num_ghosts=0, lives=1, power_pellets=False, pellets="all"))   # untouched
+
     def test_random_agents_end_without_error(self):
         for name in ("one_ghost", "full_game"):
             with self.subTest(stage=name):

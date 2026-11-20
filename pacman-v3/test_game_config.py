@@ -56,10 +56,104 @@ class Validation(unittest.TestCase):
             with self.assertRaises(ValueError, msg=str(kw)):
                 GameConfig(**kw)
 
+    def test_bad_variation_values(self):
+        for kw in ({"random_start": 1}, {"random_start": "yes"}, {"pellet_keep_min": 0},
+                   {"pellet_keep_min": -0.5}, {"pellet_keep_min": 1.5}, {"pellet_keep_min": "0.5"},
+                   {"pellet_keep_min": True},
+                   # both options need a ghostless, all-pellets game
+                   {"random_start": True}, {"pellet_keep_min": 0.5},
+                   {"random_start": True, "num_ghosts": 1},
+                   {"random_start": True, "num_ghosts": 0, "pellets": "single"},
+                   {"pellet_keep_min": 0.5, "num_ghosts": 0, "pellets": "single"}):
+            with self.assertRaises(ValueError, msg=str(kw)):
+                GameConfig(**kw)
+        GameConfig(num_ghosts=0, random_start=True, pellet_keep_min=0.2)    # valid
+
     def test_defaults(self):
         c = GameConfig()
         self.assertEqual((c.num_ghosts, c.lives, c.power_pellets, c.pellets), (4, 3, True, "all"))
+        self.assertEqual((c.random_start, c.pellet_keep_min), (False, 1.0))
         self.assertEqual(Game(copy.deepcopy(boards), seed=0).config, c)
+
+
+class Varied(unittest.TestCase):
+    """random_start / pellet_keep_min: varied starting situations on a ghostless maze."""
+
+    def test_defaults_keep_normal_start_and_all_pellets(self):
+        g = make(seed=3, num_ghosts=0)
+        self.assertEqual((g.player.x, g.player.y, g.player.direction), (364, 552, 0))
+        self.assertEqual(g.pellets_left, len(tiles_with(boards, (7, 8))))
+
+    def test_random_start_walkable_reachable_and_varies(self):
+        normal = tiles.true_tile(364, 552)
+        starts = set()
+        for seed in range(60):
+            g = make(seed=seed, num_ghosts=0, random_start=True)
+            p = g.player
+            self.assertEqual((p.x % TILE_W, p.y % TILE_H), (0, 0))      # centred in a tile
+            self.assertEqual(p.direction, 0)
+            tile = tiles.true_tile(p.x, p.y)
+            self.assertEqual(tile, (p.x // TILE_W, p.y // TILE_H))
+            self.assertIn(g.level[tile[1]][tile[0]], (0, 7, 8))          # not wall, gate or void
+            self.assertIn(tile, walk_distances(g.level, normal))        # reachable
+            starts.add(tile)
+        self.assertGreater(len(starts), 20)
+
+    def test_random_start_never_in_the_cage(self):
+        cage = {t for t in walk_distances(boards, (14, 14))} - set(walk_distances(boards, (14, 23)))
+        for seed in range(100):
+            g = make(seed=seed, num_ghosts=0, random_start=True)
+            self.assertNotIn(tiles.true_tile(g.player.x, g.player.y), cage)
+
+    def test_seeding(self):
+        def snap(seed):
+            g = make(seed=seed, num_ghosts=0, random_start=True, pellet_keep_min=0.2)
+            return (g.player.x, g.player.y, tuple(map(tuple, g.level)))
+        self.assertEqual(snap(5), snap(5))
+        self.assertNotEqual(snap(5), snap(6))
+        g = make(seed=5, num_ghosts=0, random_start=True, pellet_keep_min=0.2)
+        g.reset(5)
+        self.assertEqual((g.player.x, g.player.y, tuple(map(tuple, g.level))), snap(5))
+
+    def test_pellet_fraction_bounds_and_start_tile_free(self):
+        total = len(tiles_with(boards, (7, 8)))
+        fractions = []
+        for seed in range(150):
+            g = make(seed=seed, num_ghosts=0, power_pellets=False, random_start=True,
+                     pellet_keep_min=0.2)
+            left = len(tiles_with(g.level, (7, 8)))
+            self.assertEqual(g.pellets_left, left)
+            self.assertGreaterEqual(left, 1)
+            self.assertLessEqual(left, total)
+            self.assertGreaterEqual(left, round(0.2 * (total - 1)))
+            fractions.append(left / total)
+            c, r = tiles.true_tile(g.player.x, g.player.y)
+            self.assertEqual(g.level[r][c], 0)
+            self.assertIsNone(g.target)
+        self.assertLess(min(fractions), 0.35)       # the whole range is used...
+        self.assertGreater(max(fractions), 0.85)    # ...up to nearly everything
+
+    def test_at_least_one_pellet_with_tiny_fraction(self):
+        for seed in range(20):
+            g = make(seed=seed, num_ghosts=0, pellet_keep_min=1e-9)
+            self.assertGreaterEqual(g.pellets_left, 1)
+
+    def test_keep_min_alone_leaves_start_and_removes_only_pellets(self):
+        g = make(seed=2, num_ghosts=0, pellet_keep_min=0.5)
+        self.assertEqual((g.player.x, g.player.y), (364, 552))
+        for r, row in enumerate(g.level):       # only pellets vanish; walls etc. are unchanged
+            for c, t in enumerate(row):
+                if boards[r][c] not in (7, 8):
+                    self.assertEqual(t, boards[r][c])
+
+    def test_play_to_the_end_without_error(self):
+        g = make(seed=1, num_ghosts=0, power_pellets=False, random_start=True, pellet_keep_min=0.2)
+        rng = random.Random(0)
+        for _ in range(3000):
+            g.tick([rng.randrange(4)] if rng.random() < 0.1 else [])
+            if g.won or g.game_over:
+                break
+        self.assertFalse(g.game_over)
 
 
 class Ghosts(unittest.TestCase):

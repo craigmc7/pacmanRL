@@ -18,6 +18,10 @@ from pacman_env import PacmanEnv  # noqa: E402
 STAGES = {
     "reach_target":  (GameConfig(num_ghosts=0, lives=1, power_pellets=False, pellets="single"), 1500),
     "clear_pellets": (GameConfig(num_ghosts=0, lives=1, power_pellets=False, pellets="all"), 7200),
+    # Training-only variant of clear_pellets: random start tile and 20-100% of the pellets, so
+    # late-game states (few, far-away pellets) get practised. Judge on plain clear_pellets.
+    "clear_pellets_varied": (GameConfig(num_ghosts=0, lives=1, power_pellets=False, pellets="all",
+                                        random_start=True, pellet_keep_min=0.2), 7200),
     "one_ghost":     (GameConfig(num_ghosts=1, lives=3, power_pellets=True, pellets="all"), 7200),
     "full_game":     (GameConfig(num_ghosts=4, lives=3, power_pellets=True, pellets="all"), 7200),
 }

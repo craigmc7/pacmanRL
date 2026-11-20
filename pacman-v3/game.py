@@ -10,6 +10,7 @@ This is a straight move of the old loop body: the ORDER of steps inside tick() m
 ghosts share one random number stream, Pinky reads Pac-Man's direction before this frame's
 key presses, ...) and the golden traces (test_golden_trace.py) prove it did not change.
 """
+import collections
 import copy
 import random
 
@@ -19,6 +20,22 @@ from tiles import TILE_W, TILE_H, SCREEN_W
 from config import GameConfig
 from ghosts import VALID_PATH, make_ghosts, overlaps
 from player import Player
+
+
+def reachable_tiles(level, start):
+    """All walkable tiles (ghosts.VALID_PATH) reachable from `start`, in a fixed order.
+    Breadth-first search; the ghost gate (9), the cage behind it and the void are not walkable,
+    so they never appear."""
+    seen = {start}
+    queue = collections.deque([start])
+    while queue:
+        cur = queue.popleft()
+        for d in range(4):
+            nxt = tiles.neighbour(cur, d)
+            if nxt not in seen and tiles.is_open(level, VALID_PATH, nxt):
+                seen.add(nxt)
+                queue.append(nxt)
+    return sorted(seen)
 
 
 class Game:
@@ -65,6 +82,27 @@ class Game:
             # power: pellet_score only starts power for scores above 10.
             for row in self.level:
                 row[:] = [7 if t == 8 else t for t in row]
+        if self.config.random_start:
+            # Drawn AFTER make_ghosts and only in this mode (default random stream unchanged).
+            # x = col*26, y = row*24 centres him in the tile, i.e. at a decision point. The
+            # direction stays the default. Candidates are measured from the NORMAL start so
+            # that every one of them is connected to the rest of the maze.
+            normal = tiles.true_tile(self.player.x, self.player.y)
+            col, row = self.rng.choice(reachable_tiles(self.level, normal))
+            self.player.x, self.player.y = col * TILE_W, row * TILE_H
+        if self.config.pellet_keep_min < 1.0:
+            # Keep a random fraction f ~ Uniform(m, 1) of the pellets, at least one, and none on
+            # the start tile (so the episode cannot be won, or start with a free pellet, at frame 0).
+            start = tiles.true_tile(self.player.x, self.player.y)
+            pellets = [(c, r) for r, row in enumerate(self.level) for c, t in enumerate(row)
+                       if t in (7, 8) and (c, r) != start]
+            f = self.rng.uniform(self.config.pellet_keep_min, 1.0)
+            keep = set(self.rng.sample(pellets, max(1, round(f * len(pellets)))))
+            for c, r in pellets:
+                if (c, r) not in keep:
+                    self.level[r][c] = 0
+            if self.level[start[1]][start[0]] in (7, 8):
+                self.level[start[1]][start[0]] = 0
         if self.config.pellets == "single":
             # Keep one pellet as the target; the rest of the maze is cleared. The rng is drawn
             # here, AFTER make_ghosts and only in this mode, so default games keep the same
