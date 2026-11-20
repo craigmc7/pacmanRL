@@ -9,6 +9,7 @@ import numpy as np  # noqa: E402
 from gymnasium.utils.env_checker import check_env  # noqa: E402
 
 import grid_obs  # noqa: E402
+import tiles  # noqa: E402
 from curriculum import STAGES, make_env  # noqa: E402
 from grid_obs import (CH_WALL, CH_PELLET, CH_POWER_PELLET, CH_PACMAN, CH_DANGER,  # noqa: E402
                       CH_FRIGHTENED, CH_EATEN, CH_POWER_LEFT, CH_LIVES, CH_HEADING, GRID_SHAPE)
@@ -96,6 +97,64 @@ class StartStateTests(unittest.TestCase):
         self.assertEqual(grid[CH_DANGER:CH_EATEN + 1].sum(), 4.0 - sum(
             (t.x, t.y) == (u.x, u.y) for i, t in enumerate(g.ghosts) for u in g.ghosts[:i]))
         self.assertAlmostEqual(float(grid[CH_POWER_LEFT][0, 0]), 0.5, places=5)
+
+
+class PlacementTests(unittest.TestCase):
+    """Cells must follow real pixel positions (guards off-by-one errors at tile borders)."""
+
+    def setUp(self):
+        self.env = make_env("full_game", obs_mode="grid")
+        self.env.reset(seed=1)
+
+    def test_ghost_cell_matches_centre_near_boundaries(self):
+        g = self.env.game
+        ghost = g.ghosts[0]
+        for other in g.ghosts[1:]:           # keep the others from muddying the planes
+            other.dead = True
+        # Ghost centre is (x+12, y+11); tile is 26 wide, 24 tall. Test 1 px either side of
+        # the borders x+12 = 26*5, y+11 = 24*5 (and a mid-tile point).
+        for x in (117, 118, 119, 130):
+            for y in (108, 109, 110, 120):
+                for state in ("danger", "frightened", "eaten"):
+                    ghost.x, ghost.y = x, y
+                    ghost.dead = state == "eaten"
+                    ghost.box = False
+                    g.power = state == "frightened"
+                    g.powertimer = 0
+                    if ghost.check_spawn():
+                        self.skipTest("test position is inside the cage")
+                    grid = grid_obs.build_grid(g, 1)
+                    row, col = (y + 11) // 24, (x + 12) // 26
+                    ch = {"danger": CH_DANGER, "frightened": CH_FRIGHTENED, "eaten": CH_EATEN}[state]
+                    self.assertEqual(grid[ch, row, col], 1.0, (x, y, state))
+                    for other_ch in (CH_DANGER, CH_FRIGHTENED, CH_EATEN):
+                        if other_ch != ch:   # right plane only, at this cell
+                            self.assertEqual(grid[other_ch, row, col], 0.0, (x, y, state))
+
+    def test_eating_pellets_clears_cell_and_drops_sum_by_one(self):
+        g = self.env.game
+        for plane, code in ((CH_PELLET, 7), (CH_POWER_PELLET, 8)):
+            row, col = next((r, c) for r, line in enumerate(g.level)
+                            for c, v in enumerate(line) if v == code)
+            before = grid_obs.build_grid(g, 1)
+            self.assertEqual(before[plane, row, col], 1.0)
+            g.pellet_score(col * 26 + 13, row * 24 + 12)
+            after = grid_obs.build_grid(g, 1)
+            self.assertEqual(after[plane, row, col], 0.0)
+            self.assertEqual(before[plane].sum() - after[plane].sum(), 1.0)
+
+    def test_pacman_cell_follows_him_through_env_steps(self):
+        env = self.env
+        start = grid_obs.build_grid(env.game, 1)
+        moved = False
+        for _ in range(40):
+            obs, *_ = env.step(int(np.flatnonzero(env.action_masks())[0]))
+            p = env.game.player
+            col, row = tiles.true_tile(p.x, p.y)
+            self.assertEqual(obs[CH_PACMAN].sum(), 1.0)
+            self.assertEqual(obs[CH_PACMAN, row, col], 1.0)
+            moved = moved or not np.array_equal(obs[CH_PACMAN], start[CH_PACMAN])
+        self.assertTrue(moved, "Pac-Man never left his start tile")
 
 
 class AbsentGhostAndTargetTests(unittest.TestCase):

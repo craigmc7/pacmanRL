@@ -89,6 +89,7 @@ ghosts), and reloads `board` each run (the game mutates its maze). Any new behav
 ## Security and safety (specific to this project)
 - Never commit model weights (`*.pth`), caches or generated files. `.gitignore` covers them.
 - When RL code returns: load weights with `torch.load(..., weights_only=True)`.
+- SB3 model zips: weights load with `weights_only=True`, but the zip's cloudpickled `data` entry can run code, so only load zips you trained yourself.
 - `test_game_play.py` `exec`s the repo's own `pacmanGame.py` only; never point it at other files.
 
 ## Good research topics

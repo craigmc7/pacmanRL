@@ -76,7 +76,7 @@ def _one_hot(value, n=4):
     return out
 
 
-def _ghost_state(game, ghost):
+def ghost_state(game, ghost):
     """One-hot [eaten, in cage, frightened, normal], first match wins.
 
     - eaten: ghost.dead (heading home as eyes).
@@ -94,6 +94,9 @@ def _ghost_state(game, ghost):
     if game.power and not ghost.box:
         return [0.0, 0.0, 1.0, 0.0]
     return [0.0, 0.0, 0.0, 1.0]
+
+
+_ghost_state = ghost_state      # old private name, kept as an alias
 
 
 def build_observation(game, initial_pellets):

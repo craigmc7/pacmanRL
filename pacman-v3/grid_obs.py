@@ -13,7 +13,7 @@ Channels:
     1 pellets          1 on tiles holding a normal pellet (code 7)
     2 power pellets    1 on tiles holding a power pellet (code 8)
     3 Pac-Man          one 1.0 at the tile holding his centre (tiles.true_tile)
-    4 dangerous ghosts 1 at each ghost that can hurt him (features._ghost_state: normal, or
+    4 dangerous ghosts 1 at each ghost that can hurt him (features.ghost_state: normal, or
                        still in the cage, which is harmless until it leaves)
     5 frightened       1 at each ghost he can eat
     6 eaten ghosts     1 at each eaten ghost (eyes going home)
@@ -26,7 +26,7 @@ Two ghosts on one tile simply share the 1.0.
 import numpy as np
 
 import tiles
-from features import POWER_TICKS, _ghost_state
+from features import POWER_TICKS, ghost_state
 from ghosts import VALID_PATH
 from tiles import COLS, ROWS
 
@@ -55,7 +55,7 @@ def build_grid(game, initial_pellets):
         # A ghost's centre is (x+12, y+11), one pixel left/up of Pac-Man's (x+13, y+12),
         # so shift by -1 and reuse true_tile (it wraps columns and clamps rows).
         gcol, grow = tiles.true_tile(g.x - 1, g.y - 1)
-        eaten, _cage, frightened, _normal = _ghost_state(game, g)
+        eaten, _cage, frightened, _normal = ghost_state(game, g)
         ch = CH_EATEN if eaten else CH_FRIGHTENED if frightened else CH_DANGER
         grid[ch, grow, gcol] = 1.0
     if game.power:

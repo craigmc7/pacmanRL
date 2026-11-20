@@ -27,7 +27,7 @@ class GridCNN(BaseFeaturesExtractor):
         )
         # Measure the flattened size with a dummy pass instead of hard-coding 3584.
         with torch.no_grad():
-            n_flat = self.cnn(torch.as_tensor(observation_space.sample()[None]).float()).shape[1]
+            n_flat = self.cnn(torch.zeros(1, *observation_space.shape)).shape[1]
         self.linear = nn.Sequential(nn.Linear(n_flat, features_dim), nn.ReLU())
 
     def forward(self, obs):

@@ -155,9 +155,9 @@ def load_and_eval(args):
     stage = args.stage or cfg.get("stage")
     if not stage:
         raise SystemExit("error: --stage is required (no config.json beside the model)")
-    # SECURITY: sb3's load_from_zip_file reads network weights with torch.load(weights_only=True)
-    # (checked in stable-baselines3 2.9.2), so a tampered .zip cannot run arbitrary pickle code
-    # through the weights. Still only load files you made yourself.
+    # SECURITY: sb3's load_from_zip_file reads the network WEIGHTS with torch.load(weights_only=True)
+    # (checked in stable-baselines3 2.9.2), but the zip also holds a cloudpickled 'data' entry
+    # that can run code when loaded. So only load zips you trained yourself.
     model = MaskablePPO.load(args.load_and_eval, device="cpu")
     s = eval_model(model, stage, args.episodes, args.max_frames, obs)
     print(f"{args.load_and_eval} on {stage} [{obs}] ({args.episodes} episodes, seeds {EVAL_SEED0}+)")
