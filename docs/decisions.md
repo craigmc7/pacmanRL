@@ -37,7 +37,7 @@ The owner asked whether the game was usable for reinforcement learning and chose
 The owner asked what a fresh session meant, then chose to start a new session for each stage group. The sessions have chained that way since.
 
 **9. Branches.**
-The owner asked for pushes to `game-only` on GitHub and for the old branches to be deleted. After asking to push to `main`, the owner corrected that within a minute to the game branch. Nothing from `rl-env` has been pushed.
+The owner asked for pushes to `game-only` on GitHub and for the old branches to be deleted. After asking to push to `main`, the owner corrected that within a minute to the game branch. At that point nothing from `rl-env` had been pushed (see decision 19).
 
 ## Phase 2: the RL environment (2026-11-19 to 2026-11-20)
 
@@ -70,10 +70,12 @@ The orchestrator planned `one_ghost` with power pellets on. The owner asked whet
 **18. Test a bigger death cost.**
 The first `one_ghost_no_power` run stayed flat for 1.3M steps: the agent lost all lives in 82% to 92% of episodes, under the 63% of the ghost-blind `greedy_pellet` script. The orchestrator offered two suspects, a small death cost and a missing ghost heading, then checked what `greedy_flee` reads. It reads ghost position only, so heading dropped down the list. The owner stopped the run and chose a training-only death cost of -50 over the default -10. Evaluation keeps -10, so results stay comparable.
 
+**19. Make `rl-env` the main branch.**
+The owner asked whether `rl-env` should become `main`, with the old `main` kept as a legacy branch. The history was one line (old `main`, then `game-only`, then `rl-env`), so `main` moved by fast-forward with no force-push. The old code sits on `legacy-dqn` at `989e7c9`. Pushed on 2026-11-24: `legacy-dqn`, `rl-env`, and `main` at `523f071`.
+
 ## Open decisions
 
 - **Per-step cost.** A small time cost would make stalling expensive. It adds a reward term, which the plan says to avoid, so it needs the owner's OK.
 - **Best-model selection.** Sampled return now picks `best.zip`. The orchestrator treated "implement the first change" as covering this. The owner has not confirmed it.
 - **Ghost drift.** Never-eaten ghosts can end up one pixel off the tile grid after a power pellet (6 of 28 in one test). The fix would change ordinary ghost behaviour. It waits for the owner.
 - **`full_game` limit.** The 7200-frame limit is only 1.3 times the slowest greedy run. It needs raising before training on that stage.
-- **Pushing `rl-env`.** Nothing has been pushed or merged. The owner decides if and when.

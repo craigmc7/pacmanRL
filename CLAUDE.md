@@ -12,10 +12,11 @@ is defined once, for all projects, here:
 
 ## What this is
 A Pac-Man game in pygame, being rebuilt step by step as the base for reinforcement
-learning. An earlier RL attempt failed; its code is on `main` (known causes: broken state
-features, reward timing, a never-updated target network, exploration that collapsed within
-~1,400 steps, agent/game interface drift). `game-only` (pushed to GitHub) holds just the game
-plus the work below; feature work branches from it.
+learning. An earlier RL attempt failed; its code is on the `legacy-dqn` branch (known causes:
+broken state features, reward timing, a never-updated target network, exploration that collapsed
+within ~1,400 steps, agent/game interface drift). `main` (on GitHub) holds the rebuilt game plus
+the work below; feature work branches from it. `game-only` is an older milestone (the game with
+no RL code), now an ancestor of `main`.
 
 **Current goal: the RL environment plan in `docs/rl-plan.md`** (approved; stage statuses are
 tracked there). Read it before starting RL-related work.
@@ -83,8 +84,8 @@ ghosts), and reloads `board` each run (the game mutates its maze). Any new behav
   `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`
 - Stage explicit paths. **Do not stage** the untracked duplicate `pacmanRL/` folder inside the
   repo.
-- Commit locally only; the owner approves any push or merge. `game-only` on GitHub is updated
-  by fast-forward when the owner says so.
+- Commit locally only; the owner approves any push or merge. `main` on GitHub moves by
+  fast-forward when the owner says so (it was moved to `rl-env` on 2026-11-24).
 
 ## Security and safety (specific to this project)
 - Never commit model weights (`*.pth`), caches or generated files. `.gitignore` covers them.

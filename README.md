@@ -1,8 +1,10 @@
-# pacmanRL — game-only branch
+# pacmanRL
 
-This branch contains only the Pac-Man game. All reinforcement-learning
-code was removed so the game can be understood and rebuilt step by step
-(see the commit history: each commit explains what changed and why).
+A Pac-Man game in pygame, rebuilt step by step as the base for reinforcement
+learning, plus a Gymnasium environment, curriculum stages, baseline agents and
+MaskablePPO training. Each commit explains what changed and why. Notes on the
+runs are in `docs/research-log.md`, and the plan is in `docs/rl-plan.md`.
+The README below covers the game; `CLAUDE.md` lists every module and test.
 
 ## Run
 From the repo root (asset paths are relative to it):
@@ -63,4 +65,4 @@ presses (no window).
   was used by the RL environment and is unused by the game.
 - `pacman-v3/assets/` — sprites.
 
-The original RL work is still on `main`.
+The original (failed) RL work is on the `legacy-dqn` branch.
