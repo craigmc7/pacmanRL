@@ -82,6 +82,9 @@ The owner suggested about 20 fixed spawn scenarios, one per corridor, in place o
 **22. Meeting at a corner.**
 The owner proposed a second drill where Pac-Man and the ghost reach a junction at the same time. The orchestrator marked 16 junctions. The owner chose to build the corridor drills first and leave the junctions for later.
 
+**23. Drill ghosts hold their line.**
+The owner noticed that carrying straight on caused a collision in as few as 55% of drills on one corridor (78% on average), while the goal was near 100% so the agent has to dodge. The orchestrator had overstated that every corridor forced an encounter. The cause was the ghost turning off at side openings. Of four options, the owner chose a drill-only rule: the ghost keeps its direction until it reaches Pac-Man's starting tile, then behaves as usual (`e154954`). The first training run on the old drills was stopped after one evaluation.
+
 ## Open decisions
 
 - **Per-step cost.** A small time cost would make stalling expensive. It adds a reward term, which the plan says to avoid, so it needs the owner's OK.

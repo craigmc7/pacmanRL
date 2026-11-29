@@ -99,6 +99,7 @@ The agents do the work, and the owner steers it. These are the moments where the
 4. **"Loop" was the wrong word.** The orchestrator said the stalled agent looped. The owner noticed that a run ending with 0 or 1 pellets eaten cannot be circling the maze, because a circuit passes pellets, so the agent had to be jiggling between two tiles. A replay confirmed the owner's reading, and the diagnosis changed from "loop" to "A-B-A-B reversal bounce".
 5. **"The best model is fine."** The orchestrator described only the final model as collapsed. The owner said `best.zip` collapses at the end too. The replay showed it eats 236 pellets, then bounces for the last 216 steps, so the fix list changed from "stop the collapse" to "fix the endgame".
 6. **"Three collisions is not a lot."** The orchestrator said the ghost runs had plenty of collisions, so more would not help. The owner disagreed and asked how many episodes there were. The count showed about one death per 130 decisions. While checking, the orchestrator found that its own drill mix (75% of episodes) would have supplied only about 15% of the training steps.
+7. **Drills that did not force a dodge.** The orchestrator reported that every corridor forced an encounter. The owner read the table, saw collisions in as few as 55% of drills, and asked how that could teach dodging. The reviewer had approved the code, because the code matched the spec. The fix made drill ghosts hold their line.
 
 **Where the owner overrode a design** (details in `docs/decisions.md`)
 
