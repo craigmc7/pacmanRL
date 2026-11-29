@@ -73,6 +73,15 @@ The first `one_ghost_no_power` run stayed flat for 1.3M steps: the agent lost al
 **19. Make `rl-env` the main branch.**
 The owner asked whether `rl-env` should become `main`, with the old `main` kept as a legacy branch. The history was one line (old `main`, then `game-only`, then `rl-env`), so `main` moved by fast-forward with no force-push. The old code sits on `legacy-dqn` at `989e7c9`. Pushed on 2026-11-24: `legacy-dqn`, `rl-env`, and `main` at `523f071`.
 
+**20. Encounter drills to teach dodging.**
+After the flat ghost runs, the owner proposed short drills: Pac-Man and the ghost start close and facing each other, each lasts a few seconds, and full clears stay in the mix so pellet collection survives. The orchestrator answered that collisions were not scarce, about three per episode. The owner replied that three is not many and asked for the episode count. The numbers showed one death per 130 decisions or so, against one encounter per 23 in a drill. Checking this also exposed the orchestrator's error: 75% drill episodes would have given about 15% of training steps. Outcome: half the training steps come from drills, run as 4 of 8 parallel environments.
+
+**21. Hand-picked corridors, mirrored.**
+The owner suggested about 20 fixed spawn scenarios, one per corridor, in place of random spawns. The orchestrator warned that 20 fixed setups invite memorising. The owner added that Pac-Man should start from either side, so the same corridor appears mirrored. The orchestrator drew 23 corridors on the maze, 5 held out for testing, and the owner approved them. Random ghost gap and pellet thinning stay in (`f97a57d`).
+
+**22. Meeting at a corner.**
+The owner proposed a second drill where Pac-Man and the ghost reach a junction at the same time. The orchestrator marked 16 junctions. The owner chose to build the corridor drills first and leave the junctions for later.
+
 ## Open decisions
 
 - **Per-step cost.** A small time cost would make stalling expensive. It adds a reward term, which the plan says to avoid, so it needs the owner's OK.

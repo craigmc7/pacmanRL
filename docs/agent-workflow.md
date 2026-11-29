@@ -98,6 +98,7 @@ The agents do the work, and the owner steers it. These are the moments where the
 3. **A bug that was not a bug.** The orchestrator flagged `randint(0,4)` in the old agent as an off-by-one. The owner explained action 4 is a valid no-op, and that the orchestrator lacked context from the owner's earlier configurations. The owner then tested the other claims about the old code one at a time: whether the time limit counted as death, and what the missing epsilon floor does. Those two held up under reading the code, and the research log records them.
 4. **"Loop" was the wrong word.** The orchestrator said the stalled agent looped. The owner noticed that a run ending with 0 or 1 pellets eaten cannot be circling the maze, because a circuit passes pellets, so the agent had to be jiggling between two tiles. A replay confirmed the owner's reading, and the diagnosis changed from "loop" to "A-B-A-B reversal bounce".
 5. **"The best model is fine."** The orchestrator described only the final model as collapsed. The owner said `best.zip` collapses at the end too. The replay showed it eats 236 pellets, then bounces for the last 216 steps, so the fix list changed from "stop the collapse" to "fix the endgame".
+6. **"Three collisions is not a lot."** The orchestrator said the ghost runs had plenty of collisions, so more would not help. The owner disagreed and asked how many episodes there were. The count showed about one death per 130 decisions. While checking, the orchestrator found that its own drill mix (75% of episodes) would have supplied only about 15% of the training steps.
 
 **Where the owner overrode a design** (details in `docs/decisions.md`)
 
@@ -107,6 +108,7 @@ The agents do the work, and the owner steers it. These are the moments where the
 - Cost: "wasting a ton of tokens" produced lean mode.
 - Queueing: the agent decides at the decision moment and does not queue.
 - Observation: the nearest-pellet hint was part of the approved plan. The owner challenged it as handing over an algorithm, and the grid observation replaced it.
+- Ghost curriculum: avoid ghosts before eating them, then head-on drills in hand-picked, mirrored corridors mixed with full clears. All three ideas came from the owner.
 
 ## What review does not catch
 
