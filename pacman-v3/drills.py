@@ -5,12 +5,14 @@ dodging is learned slowly. A drill starts every episode a few tiles away from a 
 coming straight at Pac-Man. Some corridors are held out of training, to test whether the
 agent learned to dodge rather than learned the particular places.
 
-This module only says WHERE things start; game.py puts them there.
+This module only says WHERE things start; game.py puts them there. game.py also tells the ghost
+to hold its line (ghosts.Ghost.hold_tile) until it reaches Pac-Man's starting tile: a wandering
+ghost would often turn off at a side opening, and then there is no encounter. This is the one
+way a drill changes ghost behaviour; from that tile on the ghost is normal again.
 """
 from dataclasses import dataclass
 
 import tiles
-from ghosts import VALID_PATH
 
 # The owner's numbered corridors: (col, row) of both end tiles, inclusive. All straight.
 CORRIDORS = {
@@ -45,22 +47,7 @@ def corridor_tiles(number):
     return [(c, r) for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)]
 
 
-def head_on_gaps(level, path):
-    """Gaps (in tiles, from path[0]) at which a ghost is sure to set off towards path[0].
-
-    WHY not every gap: a wandering ghost standing exactly on a tile picks a random open
-    direction other than reversing (ghosts.Ghost._random_turn). On a tile with a side
-    opening it may leave the corridor on frame 1 and there is no encounter. So only tiles
-    with no side opening are allowed. (It may still turn off at a LATER junction: that is
-    ordinary ghost behaviour, which drills do not change.)
-    """
-    (c0, r0), (c1, r1) = path[0], path[1]
-    sides = (tiles.UP, tiles.DOWN) if r0 == r1 else (tiles.RIGHT, tiles.LEFT)
-    return [g for g in range(MIN_GAP, min(MAX_GAP, len(path) - 1) + 1)
-            if not any(tiles.can_turn(level, VALID_PATH, path[g], d) for d in sides)]
-
-
-def pick_spawn(level, rng, split, corridor=None):
+def pick_spawn(rng, split, corridor=None):
     """A random drill start: corridor (uniform over the split, unless forced), which end
     Pac-Man starts at, and the gap. `rng` is a random.Random."""
     if corridor is None:
@@ -68,7 +55,7 @@ def pick_spawn(level, rng, split, corridor=None):
     path = corridor_tiles(corridor)
     if rng.random() < 0.5:
         path.reverse()                  # mirrored: Pac-Man starts at the other end
-    gap = rng.choice(head_on_gaps(level, path))
+    gap = rng.randint(MIN_GAP, min(MAX_GAP, len(path) - 1))
     (c0, r0), (c1, r1) = path[0], path[1]
     direction = next(d for d, step in tiles.DELTA.items() if step == (c1 - c0, r1 - r0))
     return Spawn(corridor, path[0], path[gap], direction, gap)

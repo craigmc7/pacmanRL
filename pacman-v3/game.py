@@ -115,8 +115,7 @@ class Game:
         self.drill_spawn = None
         if self.config.drill is not None:
             # Drawn after make_ghosts and only in this mode, like the options above.
-            spawn = drills.pick_spawn(self.level, self.rng, self.config.drill,
-                                      self.config.drill_corridor)
+            spawn = drills.pick_spawn(self.rng, self.config.drill, self.config.drill_corridor)
             self.player.x, self.player.y = tiles.aligned_pixel(*spawn.pacman_tile)
             self.player.direction = spawn.direction
             ghost = self.ghosts[0]
@@ -124,6 +123,8 @@ class Game:
             ghost.x, ghost.y = tiles.aligned_pixel(*spawn.ghost_tile)
             ghost.direction = tiles.OPPOSITE[spawn.direction]
             ghost.refresh()          # centre, cage flag and open turns belong to the new position
+            # Drill only: no turning off before the ghost gets to where Pac-Man started.
+            ghost.hold_tile = spawn.pacman_tile
             self.drill_spawn = spawn
             keep_min = drills.PELLET_KEEP_MIN
         if keep_min < 1.0:

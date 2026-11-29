@@ -14,7 +14,7 @@ traces (test_golden_trace.py) compare the game against a recording of it.
 import collections
 import random
 
-from tiles import SCREEN_W, COLS, ROWS, TILE_W, TILE_H
+from tiles import SCREEN_W, COLS, ROWS, TILE_W, TILE_H, aligned_pixel
 
 # Tiles a ghost may walk on. Same list as `valid_path` in pacmanGame.py.
 VALID_PATH = [0, 7, 8, '*']
@@ -84,6 +84,10 @@ class Ghost:
         self.id = id
         self.box = box
         self.direction = direction
+        # Corridor drills only (set by game.py); None, the default, is normal behaviour. While
+        # set to a (col, row) tile, the ghost keeps the way it faces, with no turns, until it
+        # stands exactly on that tile. The tile must be straight ahead with no wall in between.
+        self.hold_tile = None
         self.refresh()
 
     def refresh(self):
@@ -105,6 +109,7 @@ class Ghost:
         self.dead = False
         self.box = False
         self.speed = 2
+        self.hold_tile = None
 
     def check_collisions(self):
         """Which of the four directions are open from here: [right, left, up, down]."""
@@ -316,13 +321,20 @@ class Ghost:
         `center_x, center_y` is Pac-Man's centre, `player_direction` his direction.
         Order matters and is the old main-loop order: fix the speed, choose a
         direction (dead ghosts go home, others use their own AI), then move
-        `speed` pixels if that direction is open.
+        `speed` pixels if that direction is open. A ghost holding its line
+        (see hold_tile) makes no choice, and so draws no random numbers.
         """
+        # Let go for good on arrival (the normal AI chooses from this very frame), or if eaten.
+        if self.hold_tile is not None and (
+                self.dead or (self.x, self.y) == aligned_pixel(*self.hold_tile)):
+            self.hold_tile = None
         if self.box:
             self.speed = 2
         if self.dead:
             self.speed = 3
             direction = self.dead_move()
+        elif self.hold_tile is not None:
+            direction = self.direction
         elif self.id == 0:
             direction = self.move_blinky(center_x, center_y)
         elif self.id == 1:

@@ -5,6 +5,7 @@ import os
 import random
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -32,11 +33,34 @@ def drill_game(seed=0, drill="train", corridor=None):
                                          drill=drill, drill_corridor=corridor))
 
 
+def all_spawns():
+    """Every possible drill start: each corridor, from both ends, at every gap."""
+    out = []
+    for n in drills.CORRIDORS:
+        for path in (drills.corridor_tiles(n), drills.corridor_tiles(n)[::-1]):
+            step = (path[1][0] - path[0][0], path[1][1] - path[0][1])
+            direction = next(d for d, s in tiles.DELTA.items() if s == step)
+            out += [drills.Spawn(n, path[0], path[g], direction, g)
+                    for g in range(4, min(8, len(path) - 1) + 1)]
+    return out
+
+
 def all_starts():
-    """Every possible (corridor, Pac-Man tile, gap)."""
-    return {(n, p[0], g) for n in drills.CORRIDORS
-            for p in (drills.corridor_tiles(n), drills.corridor_tiles(n)[::-1])
-            for g in drills.head_on_gaps(boards, p)}
+    return {(s.corridor, s.pacman_tile, s.gap) for s in all_spawns()}
+
+
+def game_at(spawn, seed=0, lives=1):
+    """A drill game started at exactly this spawn (instead of a random one)."""
+    with mock.patch.object(drills, "pick_spawn", return_value=spawn):
+        return Game(boards, seed, GameConfig(num_ghosts=1, lives=lives, power_pellets=False,
+                                             drill="train"))
+
+
+def step_ghost(ghost, center):
+    """One frame of one ghost, as Game.tick does it, with Pac-Man (facing right) at `center`."""
+    ghost.speed = 2
+    ghost.refresh()
+    ghost.direction = ghost.update(*center, 0)
 
 
 class CorridorTableTest(unittest.TestCase):
@@ -60,24 +84,16 @@ class CorridorTableTest(unittest.TestCase):
         self.assertEqual(set(train) | set(test), set(drills.CORRIDORS))
         self.assertFalse(set(train) & set(test))
 
-    def test_every_corridor_has_a_gap_from_both_ends(self):
+    def test_every_corridor_is_long_enough_for_the_smallest_gap(self):
         for n in drills.CORRIDORS:
-            path = drills.corridor_tiles(n)
-            for p in (path, path[::-1]):
-                gaps = drills.head_on_gaps(boards, p)
-                self.assertTrue(gaps, n)
-                self.assertTrue(all(4 <= g <= min(8, len(p) - 1) for g in gaps))
-
-    def test_gaps_skip_side_openings(self):
-        # Corridor 1 from the left: tile index 5 is column 6, where a path leads down.
-        self.assertEqual(drills.head_on_gaps(boards, drills.corridor_tiles(1)), [4, 6, 7, 8])
+            self.assertGreater(len(drills.corridor_tiles(n)), drills.MIN_GAP, n)
 
 
 class SpawnTest(unittest.TestCase):
     def test_train_never_draws_held_out(self):
         rng = random.Random(0)
-        train = {drills.pick_spawn(boards, rng, "train").corridor for _ in range(3000)}
-        test = {drills.pick_spawn(boards, rng, "test").corridor for _ in range(1000)}
+        train = {drills.pick_spawn(rng, "train").corridor for _ in range(3000)}
+        test = {drills.pick_spawn(rng, "test").corridor for _ in range(1000)}
         self.assertEqual(train, set(drills.SPLITS["train"]))
         self.assertEqual(test, set(drills.HELD_OUT))
 
@@ -86,9 +102,28 @@ class SpawnTest(unittest.TestCase):
         seen = set()
         for n in drills.CORRIDORS:
             for _ in range(200):
-                s = drills.pick_spawn(boards, rng, "train", n)
+                s = drills.pick_spawn(rng, "train", n)
                 seen.add((s.corridor, s.pacman_tile, s.gap))
         self.assertEqual(seen, all_starts())
+
+    def test_gap_is_uniform_including_side_opening_tiles(self):
+        rng = random.Random(2)
+        # Corridor 1 has 12 tiles: gaps 4..8. Gap 5 from the left is a tile with a path down.
+        gaps = [drills.pick_spawn(rng, "train", 1).gap for _ in range(5000)]
+        for g in range(4, 9):
+            self.assertAlmostEqual(gaps.count(g) / 5000, 0.2, delta=0.03)
+
+    def test_every_spawn_is_valid(self):
+        for s in all_spawns():
+            with self.subTest(spawn=s):
+                g = game_at(s)
+                ghost = g.ghosts[0]
+                self.assertEqual((ghost.x, ghost.y), tiles.aligned_pixel(*s.ghost_tile))
+                self.assertEqual(ghost.hold_tile, s.pacman_tile)
+                self.assertFalse(ghost.spawn or ghost.dead or ghost.box)
+                self.assertTrue(ghost.turns[ghost.direction])
+                g.tick()
+                self.assertFalse(g.died)
 
     def test_spawn_invariants_in_the_game(self):
         for seed in range(600):
@@ -167,6 +202,101 @@ class SpawnTest(unittest.TestCase):
                                     (n, seed, frame))
                     self.assertEqual((ghost.x % 2, ghost.y % 2), (0, 0))
         self.assertEqual(seen, all_starts())
+
+
+class HoldTest(unittest.TestCase):
+    """The drill ghost keeps its line until it reaches Pac-Man's starting tile."""
+
+    def test_carrying_straight_on_always_meets_the_ghost(self):
+        for s in all_spawns():
+            with self.subTest(spawn=s):
+                g = game_at(s)
+                path = drills.corridor_tiles(s.corridor)
+                for _ in range(100):            # at most 8 tiles apart, closing at 4 px/frame
+                    g.tick()                    # no key presses: he keeps his start direction
+                    if g.game_over:
+                        break
+                    self.assertIn(tiles.true_tile(g.player.x, g.player.y), path)
+                self.assertTrue(g.game_over)
+
+    def test_ghost_keeps_its_line_then_turns_normally(self):
+        """Pac-Man is far away from the ghost's point of view, as if he had stepped aside."""
+        spawns = all_spawns()
+        turned = side_openings_passed = 0
+        for s in spawns:
+            with self.subTest(spawn=s):
+                g = game_at(s, seed=s.gap)
+                ghost = g.ghosts[0]
+                heading = ghost.direction
+                dc, dr = tiles.DELTA[heading]
+                far = (1, 29) if s.pacman_tile[1] < 15 else (1, 1)
+                center = (far[0] * TILE_W + 13, far[1] * TILE_H + 12)
+                sides = (tiles.UP, tiles.DOWN) if dr == 0 else (tiles.RIGHT, tiles.LEFT)
+                # openings on the tiles it holds through, from its own to one short of the end
+                side_openings_passed += sum(
+                    tiles.can_turn(boards, VALID_PATH, (s.pacman_tile[0] - dc * k,
+                                                        s.pacman_tile[1] - dr * k), d)
+                    for k in range(1, s.gap + 1) for d in sides)
+                x0, y0 = ghost.x, ghost.y
+                frames = s.gap * (TILE_W if dr == 0 else TILE_H) // 2
+                state = g.rng.getstate()
+                for f in range(1, frames + 1):
+                    step_ghost(ghost, center)
+                    self.assertEqual((ghost.x, ghost.y), (x0 + 2 * f * dc, y0 + 2 * f * dr))
+                    self.assertEqual(ghost.direction, heading)
+                    self.assertEqual(ghost.hold_tile, s.pacman_tile)
+                self.assertEqual((ghost.x, ghost.y), tiles.aligned_pixel(*s.pacman_tile))
+                self.assertEqual(g.rng.getstate(), state)       # holding draws nothing
+                left_line = False
+                # 200 frames: not long enough to reach the far corner and stop on him
+                for f in range(200):
+                    before = (ghost.x, ghost.y)
+                    step_ghost(ghost, center)
+                    self.assertIsNone(ghost.hold_tile)
+                    self.assertEqual(abs(ghost.x - before[0]) + abs(ghost.y - before[1]), 2, f)
+                    self.assertTrue(ghost.x % TILE_W == 0 or ghost.y % TILE_H == 0, f)
+                    self.assertEqual((ghost.x % 2, ghost.y % 2), (0, 0))
+                    left_line |= ghost.direction != heading
+                turned += left_line
+        self.assertGreater(side_openings_passed, 0)
+        # wandering is random: a few may happen to carry straight on for the whole window
+        self.assertGreater(turned, 0.9 * len(spawns))
+
+    def test_may_turn_on_the_release_tile_itself(self):
+        # Corridor 8, walking up: it ends on a junction, where the released ghost has a choice.
+        s = next(s for s in all_spawns() if s.corridor == 8 and s.pacman_tile == (6, 14))
+        chosen = set()
+        for seed in range(40):
+            ghost = game_at(s, seed).ghosts[0]
+            while (ghost.x, ghost.y) != tiles.aligned_pixel(*s.pacman_tile):
+                step_ghost(ghost, (13, 12))
+            step_ghost(ghost, (13, 12))
+            chosen.add(ghost.direction)
+        self.assertGreater(len(chosen), 1)
+
+    def test_off_by_default(self):
+        for seed in range(5):
+            self.assertEqual([g.hold_tile for g in Game(boards, seed).ghosts], [None] * 4)
+
+    def test_reset_clears_the_hold(self):
+        ghost = game_at(all_spawns()[0]).ghosts[0]
+        ghost.reset()
+        self.assertIsNone(ghost.hold_tile)
+
+    def test_a_dead_ghost_never_holds(self):
+        ghost = game_at(all_spawns()[0]).ghosts[0]
+        ghost.dead = True
+        step_ghost(ghost, (13, 12))
+        self.assertIsNone(ghost.hold_tile)
+
+    def test_a_lost_life_ends_the_hold(self):
+        g = game_at(all_spawns()[0], lives=2)
+        for _ in range(100):
+            g.tick()
+            if g.died:
+                break
+        self.assertTrue(g.died)
+        self.assertIsNone(g.ghosts[0].hold_tile)
 
 
 class ConfigTest(unittest.TestCase):

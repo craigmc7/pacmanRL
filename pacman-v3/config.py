@@ -38,7 +38,8 @@ class GameConfig:
     pellet_keep_min: float = 1.0
     # Corridor drills (opt-in, see drills.py): "train" or "test" starts every episode head-on with
     # one ghost in a corridor of that set. drill_corridor forces one corridor (for measuring).
-    # Only the START is a drill: after a lost life (lives > 1) all go back to the normal spawns.
+    # Only the START is a drill (the ghost holds its line until it reaches Pac-Man's start tile):
+    # after a lost life (lives > 1) all go back to the normal spawns and behaviour.
     drill: str = None
     drill_corridor: int = None
 
