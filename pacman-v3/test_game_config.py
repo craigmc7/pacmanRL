@@ -66,6 +66,8 @@ class Validation(unittest.TestCase):
             with self.assertRaises(ValueError, msg=str(kw)):
                 GameConfig(**kw)
         GameConfig(num_ghosts=0, random_start=True, pellet_keep_min=0.2)    # valid
+        GameConfig(random_start=True)           # valid with ghosts too (default: 4)
+        GameConfig(pellet_keep_min=0.5)
 
     def test_defaults(self):
         c = GameConfig()

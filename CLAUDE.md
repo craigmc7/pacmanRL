@@ -58,9 +58,11 @@ python pacman-v3/test_game_play.py      # plays the REAL game headless with scri
 python pacman-v3/test_baselines.py      # baseline agents + evaluate (stage 7a)
 python pacman-v3/test_drills.py         # corridor drills + varied one-ghost starts
 python pacman-v3/run_drills.py          # [--episodes N] death rate per drill corridor (~40 s)
-python pacman-v3/run_baselines.py       # [--episodes N] table of 3 baseline agents x 4 stages (~30 s)
+python pacman-v3/run_baselines.py       # [--episodes N] table of 3 baseline agents x 5 stages (no variants/drills)
 python pacman-v3/test_train.py          # MaskablePPO smoke test (train.py, stage 7b)
 python pacman-v3/train.py --stage reach_target --out runs/x   # train; --load-and-eval PATH to evaluate
+#   mixed training: --mix-stage STAGE [--mix-envs K] (K of --n-envs run it; default half; --max-frames
+#   applies to --stage and the main eval only). --extra-eval STAGE (repeatable) -> extra_curve.csv
 python pacman-v3/test_watch.py          # viewer + render.py, headless
 python pacman-v3/watch.py --stage reach_target --model runs/x/best.zip   # watch an agent play (--agent random_legal|greedy_pellet|greedy_flee; SPACE pause, UP/DOWN speed, R restart, ESC quit)
 ```

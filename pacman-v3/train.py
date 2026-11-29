@@ -10,8 +10,13 @@ MaskablePPO finds `action_masks` on each env through the vec env by itself (no A
 --obs grid trains on the (10,31,28) maze planes with a small CNN (cnn_policy.py) instead of the
 60-float vector; --load-and-eval reads config.json beside the model for obs and stage.
 
-Output dir: config.json (all args), curve.csv (periodic evaluation), model.zip (final),
-best.zip (best sampled eval return). runs/ and *.zip are git-ignored.
+--mix-stage STAGE [--mix-envs K] trains on two stages at once: K of the --n-envs environments
+run the mix stage, the rest --stage. --extra-eval STAGE (repeatable) also evaluates that stage at
+every eval point.
+
+Output dir: config.json (all args), curve.csv (periodic evaluation), extra_curve.csv (with
+--extra-eval), model.zip (final), best.zip (best sampled eval return on the eval stage).
+runs/ and *.zip are git-ignored.
 """
 import argparse
 import csv
@@ -42,6 +47,11 @@ CURVE_FIELDS = ["timesteps", "mean_return", "win_rate", "pellet_fraction", "mean
                 "sampled_mean_frames", "stall_frac_det", "stall_frac_sampled",
                 "game_over_det", "game_over_sampled"]
 SAMPLE_SEED = 12345   # fixed torch seed for sampled evaluation: same weights -> same numbers
+# extra_curve.csv: one row per (eval point, --extra-eval stage), both evaluation modes.
+EXTRA_METRICS = ("mean_return", "win_rate", "game_over_rate", "mean_pellet_fraction",
+                 "mean_frames", "stall_frac")
+EXTRA_FIELDS = ["timesteps", "stage"] + [
+    f"{k.replace('mean_pellet', 'pellet')}_{mode}" for mode in ("det", "sampled") for k in EXTRA_METRICS]
 
 
 def scaled_rewards(scale, overrides=None):
@@ -55,13 +65,20 @@ def scaled_rewards(scale, overrides=None):
 
 
 def make_vec_env(stage, n_envs, seed, reward_scale, max_frames=None, obs="vector",
-                 reward_overrides=None):
+                 reward_overrides=None, mix_stage=None, mix_envs=0):
+    """n_envs training envs. With mix_stage, the LAST mix_envs of them run it instead of stage.
+    WHY split by env: PPO collects the same number of steps from every env, so the env share is
+    exactly the share of training steps, however short one stage's episodes are."""
     overrides = {"rewards": scaled_rewards(reward_scale, reward_overrides), "obs_mode": obs}
+    main = dict(overrides)
     if max_frames is not None:
-        overrides["max_frames"] = max_frames
+        # Only for `stage`: a mix stage keeps its preset (a global 7200 would ruin a 300-frame drill).
+        main["max_frames"] = max_frames
+    first_mix = n_envs - (mix_envs if mix_stage else 0)
+    specs = [(stage, main) if i < first_mix else (mix_stage, overrides) for i in range(n_envs)]
     # Each env gets its own seed (first reset), so the envs do not play identical games.
-    return DummyVecEnv([lambda i=i: curriculum.make_env(stage, seed=seed + i, **overrides)
-                        for i in range(n_envs)])
+    return DummyVecEnv([lambda i=i, s=s, kw=kw: curriculum.make_env(s, seed=seed + i, **kw)
+                        for i, (s, kw) in enumerate(specs)])
 
 
 class ModelAgent:
@@ -96,9 +113,10 @@ def eval_model(model, stage, episodes, max_frames=None, obs="vector", determinis
 
 class EvalCallback(BaseCallback):
     """Every `every` timesteps: evaluate, print one line, append to curve.csv, keep best.zip."""
-    def __init__(self, out, stage, every, episodes, max_frames, obs="vector"):
+    def __init__(self, out, stage, every, episodes, max_frames, obs="vector", extra_stages=()):
         super().__init__()
         self.obs = obs
+        self.extra_stages = list(extra_stages)
         self.out, self.stage, self.every = out, stage, every
         self.episodes, self.max_frames = episodes, max_frames
         self.next_eval = every
@@ -118,6 +136,10 @@ class EvalCallback(BaseCallback):
                 header = next(csv.reader(f), [])
             if header == CURVE_FIELDS[:len(header)]:
                 self.ncols = len(header)
+        extra = os.path.join(self.out, "extra_curve.csv")
+        if self.extra_stages and not os.path.exists(extra):
+            with open(extra, "w", newline="") as f:
+                csv.writer(f).writerow(EXTRA_FIELDS)
 
     def _on_step(self):
         if self.num_timesteps >= self.next_eval:
@@ -148,6 +170,24 @@ class EvalCallback(BaseCallback):
         if q["mean_return"] > self.best:
             self.best = q["mean_return"]
             self.model.save(os.path.join(self.out, "best.zip"))
+        self.run_extra_evals()
+
+    def run_extra_evals(self):
+        """Measurement only: never touches best.zip, and leaves torch's RNG (which training
+        samples from) as it found it. Each stage uses its own preset max_frames, NOT --max-frames."""
+        for stage in self.extra_stages:
+            saved = torch.get_rng_state()
+            try:
+                results = [eval_model(self.model, stage, self.episodes, obs=self.obs, deterministic=d)
+                           for d in (True, False)]
+            finally:
+                torch.set_rng_state(saved)
+            row = [self.num_timesteps, stage] + [r[k] for r in results for k in EXTRA_METRICS]
+            with open(os.path.join(self.out, "extra_curve.csv"), "a", newline="") as f:
+                csv.writer(f).writerow(row)
+            s, q = results
+            print(f"  extra {stage}: det[ret={s['mean_return']:.1f} win={s['win_rate']:.2f}] "
+                  f"samp[ret={q['mean_return']:.1f} win={q['win_rate']:.2f}]", flush=True)
 
 
 # Hyperparameters that --resume may override (flag given -> replaces the saved value). WHY a
@@ -180,7 +220,8 @@ def train(args):
     apply_torch_threads(args.torch_threads)
     life = getattr(args, "life_lost_reward", None)
     env = make_vec_env(args.stage, args.n_envs, args.seed, args.reward_scale, args.max_frames, args.obs,
-                       None if life is None else {"life_lost": life})
+                       None if life is None else {"life_lost": life},
+                       mix_stage=args.mix_stage, mix_envs=args.mix_envs)
     if args.resume:
         model = load_for_resume(args, env)
     else:
@@ -207,7 +248,7 @@ def train(args):
     with open(os.path.join(args.out, "config.json"), "w") as f:
         json.dump({**vars(args), "resumed_from": args.resume}, f, indent=2)
     cb = EvalCallback(args.out, args.eval_stage, args.eval_every, args.eval_episodes, args.max_frames,
-                      args.obs)
+                      args.obs, args.extra_eval or ())
     # reset_num_timesteps=True even on resume: the counter (and curve.csv) restart at 0, so
     # --timesteps is simply "how many steps this run takes", the same meaning as a fresh run.
     # Policy, value net and optimizer state are kept either way.
@@ -262,7 +303,16 @@ def parse_args(argv=None):
     p.add_argument("--n-envs", type=int, default=8)
     p.add_argument("--eval-every", type=int, default=20_000)
     p.add_argument("--eval-episodes", type=int, default=50)
-    p.add_argument("--max-frames", type=int, default=None, help="override the stage's max_frames")
+    p.add_argument("--max-frames", type=int, default=None,
+                   help="override max_frames of --stage and the main eval. Not applied to --mix-stage "
+                        "or --extra-eval, which keep their presets")
+    p.add_argument("--mix-stage", choices=list(curriculum.STAGES), default=None,
+                   help="second training stage, run by --mix-envs of the --n-envs environments")
+    p.add_argument("--mix-envs", type=int, default=None,
+                   help="environments running --mix-stage (default: n-envs // 2; 1 <= K < n-envs)")
+    p.add_argument("--extra-eval", action="append", choices=list(curriculum.STAGES), default=None,
+                   metavar="STAGE", help="also evaluate STAGE at every eval point (repeatable); "
+                                         "rows go to extra_curve.csv, best.zip is unaffected")
     p.add_argument("--resume", default=None,
                    help="model .zip to continue from (e.g. onto another stage). Keeps weights and "
                         "optimizer state; --obs defaults to the model's config.json; --timesteps = "
@@ -290,6 +340,13 @@ def parse_args(argv=None):
         if not args.stage:
             p.error("--stage is required when training")
         args.eval_stage = args.eval_stage or args.stage    # resolved here so config.json records it
+        if args.mix_stage:
+            if args.mix_envs is None:
+                args.mix_envs = args.n_envs // 2
+            if not 1 <= args.mix_envs < args.n_envs:
+                p.error(f"--mix-envs must satisfy 1 <= K < --n-envs ({args.n_envs}), got {args.mix_envs}")
+        elif args.mix_envs is not None:
+            p.error("--mix-envs needs --mix-stage")
         if args.resume:
             args.obs = args.obs or read_config(args.resume).get("obs", "vector")
         else:

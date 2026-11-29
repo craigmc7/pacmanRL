@@ -214,6 +214,101 @@ class TestResume(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(b, "config.json")))
 
 
+class TestMix(unittest.TestCase):
+    ARGS = ["--stage", "one_ghost_no_power_varied", "--out", "x"]
+
+    @staticmethod
+    def _split(env):
+        """(config, max_frames) of every env in the vector env."""
+        return [(e.unwrapped.game.config, e.unwrapped.max_frames) for e in env.envs]
+
+    def test_env_split_and_max_frames_per_stage(self):
+        stages = train.curriculum.STAGES
+        main, mix = stages["one_ghost_no_power_varied"], stages["corridor_drill"]
+        env = train.make_vec_env("one_ghost_no_power_varied", 5, 0, 0.1, mix_stage="corridor_drill",
+                                 mix_envs=2)
+        self.assertEqual(self._split(env), [main] * 3 + [mix] * 2)
+        # same reward scaling and obs mode for both stages
+        for e in env.envs:
+            self.assertEqual(e.unwrapped.rewards, train.scaled_rewards(0.1))
+        self.assertEqual(len({e.observation_space.shape for e in env.envs}), 1)
+        # distinct seed per env
+        self.assertEqual([e.unwrapped._initial_seed for e in env.envs], [0, 1, 2, 3, 4])
+        # --max-frames changes --stage only
+        env = train.make_vec_env("one_ghost_no_power_varied", 4, 0, 0.1, max_frames=900,
+                                 mix_stage="corridor_drill", mix_envs=2)
+        self.assertEqual([m for _, m in self._split(env)], [900, 900, mix[1], mix[1]])
+
+    def test_no_flags_unchanged(self):
+        a = train.parse_args(self.ARGS)
+        self.assertEqual((a.mix_stage, a.mix_envs, a.extra_eval), (None, None, None))
+        env = train.make_vec_env(a.stage, 3, 0, 0.1)
+        self.assertEqual(self._split(env), [train.curriculum.STAGES[a.stage]] * 3)
+
+    def test_flags_parse_and_default_k(self):
+        a = train.parse_args(self.ARGS + ["--mix-stage", "corridor_drill", "--n-envs", "7",
+                                          "--extra-eval", "corridor_drill_test",
+                                          "--extra-eval", "clear_pellets"])
+        self.assertEqual(a.mix_envs, 3)
+        self.assertEqual(a.extra_eval, ["corridor_drill_test", "clear_pellets"])
+
+    def test_invalid_k_rejected(self):
+        mix = ["--mix-stage", "corridor_drill", "--n-envs", "4"]
+        bad = [mix + ["--mix-envs", k] for k in ("0", "-1", "4", "5")]
+        bad.append(["--mix-stage", "corridor_drill", "--n-envs", "1"])    # default K would be 0
+        bad.append(["--mix-envs", "2"])                                    # K without a mix stage
+        for extra in bad:
+            with self.assertRaises(SystemExit, msg=extra), contextlib.redirect_stderr(io.StringIO()):
+                train.parse_args(self.ARGS + extra)
+
+    def test_mixed_smoke_train_resume_and_extra_curve(self):
+        base = ["--stage", "one_ghost_no_power_varied", "--mix-stage", "corridor_drill",
+                "--eval-stage", "reach_target", "--extra-eval", "corridor_drill_test",
+                "--timesteps", "512", "--n-envs", "2", "--eval-every", "256", "--eval-episodes", "1",
+                "--n-steps", "128", "--batch-size", "64"]
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            with contextlib.redirect_stdout(io.StringIO()):
+                train.main(base + ["--out", a])
+                # resume with mixing, twice into the same dir: the header is written only once
+                resume = base + ["--out", b, "--resume", os.path.join(a, "model.zip")]
+                train.main(resume)
+                train.main(resume)
+            with open(os.path.join(a, "config.json")) as f:
+                cfg = json.load(f)
+            self.assertEqual((cfg["mix_stage"], cfg["mix_envs"], cfg["extra_eval"]),
+                             ("corridor_drill", 1, ["corridor_drill_test"]))
+            for out, points in ((a, 2), (b, 4)):
+                with open(os.path.join(out, "extra_curve.csv")) as f:
+                    rows = list(csv.reader(f))
+                self.assertEqual(rows[0], train.EXTRA_FIELDS)
+                self.assertEqual(len(rows), 1 + points)
+                for r in rows[1:]:
+                    self.assertEqual(len(r), len(train.EXTRA_FIELDS))
+                    self.assertEqual(r[1], "corridor_drill_test")
+                self.assertTrue(os.path.exists(os.path.join(out, "best.zip")))
+
+    def test_extra_eval_changes_neither_rng_nor_main_results(self):
+        def run(out, extra):
+            cb = train.EvalCallback(out, "reach_target", 1, 1, 600, extra_stages=extra)
+            cb.model = StubModel()
+            cb.model.save = lambda path: None
+            cb._on_training_start()
+            torch.manual_seed(7)
+            with contextlib.redirect_stdout(io.StringIO()):
+                cb.run_eval()
+                cb.run_eval()
+            with open(os.path.join(out, "curve.csv")) as f:
+                return torch.get_rng_state(), f.read(), cb.best
+
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            plain = run(a, ())
+            extra = run(b, ["corridor_drill_test"])
+            self.assertTrue(torch.equal(plain[0], extra[0]))
+            self.assertEqual(plain[1:], extra[1:])
+            self.assertFalse(os.path.exists(os.path.join(a, "extra_curve.csv")))
+            self.assertTrue(os.path.exists(os.path.join(b, "extra_curve.csv")))
+
+
 class TestGridCNN(unittest.TestCase):
     def test_shape_and_param_count(self):
         space = spaces.Box(0.0, 1.0, GRID_SHAPE, dtype=np.float32)
