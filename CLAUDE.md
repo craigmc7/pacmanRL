@@ -35,6 +35,7 @@ messages that teach. Clear beats clever.
 - `debug_overlay.py`: drawing-only debug views. F3 toggles debug mode; while on, `1` player
   data, `2` ghost data, `3` hitbox dots. The dots mark a 26x24 box at each ghost's top-left,
   which does NOT match the real collision area (ghost centre vs Pac-Man centre, |diff| <= 15).
+- `drills.py`: corridor drills (pure): the owner's 23 corridors, train/held-out split, spawn picker.
 - `cnn_policy.py`: `GridCNN` features extractor for `train.py --obs grid` (tested in `test_train.py`).
 - `board.py`: the maze, `board[row][col]`. Codes: 0 empty, 1/2 horizontal/vertical wall,
   3-6 curves, 7 pellet, 8 power pellet, 9 ghost gate, `'-'` void. (`noPellets` is unused.)
@@ -55,6 +56,8 @@ python pacman-v3/test_curriculum.py     # stage presets (curriculum.py): obs/env
 python pacman-v3/test_grid_obs.py       # grid observation (grid_obs.py): maze planes, PacmanEnv(obs_mode='grid')
 python pacman-v3/test_game_play.py      # plays the REAL game headless with scripted keys (~30 s)
 python pacman-v3/test_baselines.py      # baseline agents + evaluate (stage 7a)
+python pacman-v3/test_drills.py         # corridor drills + varied one-ghost starts
+python pacman-v3/run_drills.py          # [--episodes N] death rate per drill corridor (~40 s)
 python pacman-v3/run_baselines.py       # [--episodes N] table of 3 baseline agents x 4 stages (~30 s)
 python pacman-v3/test_train.py          # MaskablePPO smoke test (train.py, stage 7b)
 python pacman-v3/train.py --stage reach_target --out runs/x   # train; --load-and-eval PATH to evaluate

@@ -14,12 +14,16 @@ import collections
 import copy
 import random
 
+import drills
 import movement
 import tiles
 from tiles import TILE_W, TILE_H, SCREEN_W
 from config import GameConfig
 from ghosts import VALID_PATH, make_ghosts, overlaps
 from player import Player
+
+# random_start never puts Pac-Man within this many path steps of a ghost's starting tile.
+GHOST_START_CLEARANCE = 8
 
 
 def reachable_tiles(level, start):
@@ -36,6 +40,19 @@ def reachable_tiles(level, start):
                 seen.add(nxt)
                 queue.append(nxt)
     return sorted(seen)
+
+
+def tiles_within(level, starts, steps):
+    """Tiles at most `steps` path steps from any tile in `starts`, as a ghost walks: the ghost
+    gate (9) is open, so distances from inside the cage count the way out."""
+    seen = set(starts)
+    frontier = set(starts)
+    for _ in range(steps):
+        frontier = {nxt for cur in frontier for d in range(4)
+                    for nxt in [tiles.neighbour(cur, d)]
+                    if nxt not in seen and tiles.is_open(level, VALID_PATH + [9], nxt)}
+        seen |= frontier
+    return seen
 
 
 class Game:
@@ -86,17 +103,36 @@ class Game:
             # Drawn AFTER make_ghosts and only in this mode (default random stream unchanged).
             # x = col*26, y = row*24 centres him in the tile, i.e. at a decision point. The
             # direction stays the default. Candidates are measured from the NORMAL start so
-            # that every one of them is connected to the rest of the maze.
+            # that every one of them is connected to the rest of the maze. Tiles close to a
+            # ghost are left out, so no episode starts nearly caught (no ghosts: none left out).
             normal = tiles.true_tile(self.player.x, self.player.y)
-            col, row = self.rng.choice(reachable_tiles(self.level, normal))
+            near = tiles_within(self.level, [(g.centerx // TILE_W, g.centery // TILE_H)
+                                             for g in self.ghosts], GHOST_START_CLEARANCE)
+            col, row = self.rng.choice(
+                [t for t in reachable_tiles(self.level, normal) if t not in near])
             self.player.x, self.player.y = col * TILE_W, row * TILE_H
-        if self.config.pellet_keep_min < 1.0:
+        keep_min = self.config.pellet_keep_min
+        self.drill_spawn = None
+        if self.config.drill is not None:
+            # Drawn after make_ghosts and only in this mode, like the options above.
+            spawn = drills.pick_spawn(self.level, self.rng, self.config.drill,
+                                      self.config.drill_corridor)
+            self.player.x, self.player.y = tiles.aligned_pixel(*spawn.pacman_tile)
+            self.player.direction = spawn.direction
+            ghost = self.ghosts[0]
+            # The same formula puts a ghost exactly on the tile grid, which it needs to turn.
+            ghost.x, ghost.y = tiles.aligned_pixel(*spawn.ghost_tile)
+            ghost.direction = tiles.OPPOSITE[spawn.direction]
+            ghost.refresh()          # centre, cage flag and open turns belong to the new position
+            self.drill_spawn = spawn
+            keep_min = drills.PELLET_KEEP_MIN
+        if keep_min < 1.0:
             # Keep a random fraction f ~ Uniform(m, 1) of the pellets, at least one, and none on
             # the start tile (so the episode cannot be won, or start with a free pellet, at frame 0).
             start = tiles.true_tile(self.player.x, self.player.y)
             pellets = [(c, r) for r, row in enumerate(self.level) for c, t in enumerate(row)
                        if t in (7, 8) and (c, r) != start]
-            f = self.rng.uniform(self.config.pellet_keep_min, 1.0)
+            f = self.rng.uniform(keep_min, 1.0)
             keep = set(self.rng.sample(pellets, max(1, round(f * len(pellets)))))
             for c, r in pellets:
                 if (c, r) not in keep:

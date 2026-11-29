@@ -60,9 +60,7 @@ class Validation(unittest.TestCase):
         for kw in ({"random_start": 1}, {"random_start": "yes"}, {"pellet_keep_min": 0},
                    {"pellet_keep_min": -0.5}, {"pellet_keep_min": 1.5}, {"pellet_keep_min": "0.5"},
                    {"pellet_keep_min": True},
-                   # both options need a ghostless, all-pellets game
-                   {"random_start": True}, {"pellet_keep_min": 0.5},
-                   {"random_start": True, "num_ghosts": 1},
+                   # both options need an all-pellets game
                    {"random_start": True, "num_ghosts": 0, "pellets": "single"},
                    {"pellet_keep_min": 0.5, "num_ghosts": 0, "pellets": "single"}):
             with self.assertRaises(ValueError, msg=str(kw)):

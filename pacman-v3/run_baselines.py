@@ -21,8 +21,9 @@ COLUMNS = (("mean_return", "ret"), ("std_return", "std"), ("min_return", "min"),
            ("p95_frames", "p95fr"))
 
 
-# The clear_pellets_* variants are training-only; the table stays at 4 stages.
-TABLE_STAGES = [s for s in curriculum.STAGES if not s.startswith("clear_pellets_")]
+# Training-only variants and the corridor drills (see run_drills.py) are left out of the table.
+TABLE_STAGES = [s for s in curriculum.STAGES
+                if not (s.startswith(("clear_pellets_", "corridor_drill")) or s.endswith("_varied"))]
 
 
 def main(argv=None):
