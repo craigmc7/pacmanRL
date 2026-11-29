@@ -400,3 +400,74 @@ The data rules one thing out and leaves the rest open. `greedy_flee` survives 98
 ### Next
 
 Options for the owner, each a design change: a danger plane (tiles within 2 of a dangerous ghost), which hands the agent part of what `greedy_flee` computes; a ghost heading plane or stacked frames; a reversal or per-step cost (the owner suggested a reversal cost earlier, and it is an open decision); an easier ghost (slower or released later) as an extra curriculum step.
+
+## Entry 9: MaskablePPO, grid observation, corridor drills mixed with full-board ghost episodes
+
+### Implementation
+
+The owner proposed short head-on encounters to force the agent to dodge, since a full-board episode gave one death per 130 decisions or so against one encounter per 23 in a drill.
+
+- Drill stage `corridor_drill` (`f97a57d`): one ghost, one life, power off, 300 frames. Pac-Man and the ghost start 4 to 8 tiles apart in one straight corridor, facing each other, from either end. The owner approved 23 corridors; training uses 18 and `corridor_drill_test` holds out 5. A random 20% to 100% of the pellets stay.
+- The ghost holds its line until it reaches Pac-Man's start tile (`e154954`). Without that rule, carrying straight on led to a collision in as few as 55% of drills on one corridor. The first run on the old drills (`runs/drill_mix_s0`) stopped after one evaluation (return 140, game over 96%).
+- Mix (`638fc76`): 4 of 8 environments run the drill and 4 run `one_ghost_no_power_varied`, so each gets half the steps.
+- Resumed from the entry 6 `best.zip`, grid observation, standard rewards, 2M steps in 2 h 4 min, seed 0. Evaluation every 50k steps (50 episodes) on `one_ghost_no_power`, `corridor_drill_test` and `clear_pellets`.
+
+### Results
+
+Sampled averages per block of evaluations (250k steps; the first block has five, from 50k):
+
+| steps | 0-250k | 300-500k | 550-750k | 800k-1M | 1.05-1.25M | 1.3-1.5M | 1.55-1.75M | 1.8-2M |
+|---|---|---|---|---|---|---|---|---|
+| ghost board return | 139 | 115 | 115 | 135 | 120 | 161 | 161 | 140 |
+| ghost board game over | 92% | 96% | 90% | 86% | 85% | 71% | 63% | 78% |
+| held-out drill deaths | 56% | 52% | 47% | 39% | 48% | 44% | 41% | 46% |
+| `clear_pellets` wins | 24% | 0% | 0% | 0% | 0% | 0% | 0% | 0% |
+
+`best.zip` is the 1.75M model.
+
+100-episode evaluation on `one_ghost_no_power` (seeds 1000 and up). Return, wins, game over:
+
+| model | sampled | argmax |
+|---|---|---|
+| starting agent (entry 8) | 137.9, 14%, 85% | 123.9, 0%, 91% |
+| `best.zip` | 175.0, 0%, 59% | 193.1, 0%, 32% |
+| final | 145.6, 0%, 69% | 157.8, 0%, 57% |
+
+The `best.zip` rows lean optimistic: the run picked that checkpoint on the first 50 of these seeds. Entries 6 to 8 share this overlap.
+
+Drill death rates. Training corridors use 200 episodes, held-out corridors 100:
+
+| agent | training corridors (sampled / argmax) | held-out corridors (sampled / argmax) |
+|---|---|---|
+| starting agent | 60% / 55% | 49% / 49% |
+| `best.zip` | 18% / 11% | 52% / 39% |
+| final | 20% / 12% | 42% / 38% |
+| greedy_pellet (ignores the ghost) | 58% | 45% |
+| greedy_flee | 17% | 11% |
+
+### Comparison
+
+- Against entry 8: argmax game over on the ghost board fell from 78% (run A `best.zip`) to 32%, and argmax return rose from 175 to 193. Sampled return rose from 155 to 175 and sampled game over fell from 87% to 59%.
+- Against the bars: `best.zip` under argmax matches greedy_pellet's return (194) with half its game-over rate (32% against 63%), but wins 0% against 37%. greedy_flee stays far ahead (259, 98% wins, 2% game over).
+- On training corridors the agent went from 55-60% deaths to 11-20%, level with greedy_flee (17%).
+- On held-out corridors it moved from 49% to 38-52%. greedy_flee dies in 11%.
+
+### Forgetting
+
+100 episodes each. `clear_pellets` shows sampled wins and return; `reach_target` shows argmax and sampled wins.
+
+| model | `clear_pellets` | `reach_target` |
+|---|---|---|
+| entry 6 `best.zip` (starting agent) | 99%, 263.8 | 16% / 47% |
+| `best.zip` | 0%, 210.8 | 3% / 9% |
+| final | 0%, 189.5 | 2% / 11% |
+
+The agent lost the full clear within the first 250k to 300k steps, although half its steps ran on a full-board stage (with a ghost). It still eats 86% of the pellets (`best.zip`) before the time limit. Argmax on `clear_pellets` stalls (stall fraction 0.78 and 0.94).
+
+### Diagnosis
+
+The agent can learn to dodge from this observation and reward: it matched greedy_flee on the corridors it trained on. The skill did not carry to 5 corridors it had never drilled. A likely cause, not tested: `GridCNN` flattens its last feature map into one linear layer, so the network can learn a separate response for each place on the board. The full-board gain may come from the trained corridors, which cover most of the maze; no run isolates that. One seed, 5 held-out corridors.
+
+### Next
+
+Options for the owner, each a design change: a view centred on Pac-Man, so a dodge learned in one place applies in others; drills on random straight segments instead of 18 fixed ones; the junction drills from decision 22; a larger share of `clear_pellets` episodes to recover the full clear.
