@@ -1,68 +1,113 @@
 # pacmanRL
 
-A Pac-Man game in pygame, rebuilt step by step as the base for reinforcement
-learning, plus a Gymnasium environment, curriculum stages, baseline agents and
-MaskablePPO training. Each commit explains what changed and why. Notes on the
-runs are in `docs/research-log.md`, and the plan is in `docs/rl-plan.md`.
-The README below covers the game; `CLAUDE.md` lists every module and test.
+A Pac-Man game in pygame, rebuilt step by step, and a reinforcement learning (RL) project on top of it. An agent learns to play with masked PPO, starting on easy versions of the game and moving to harder ones.
 
-## Run
-From the repo root (asset paths are relative to it):
+This is a learning project. Commit messages explain what changed and why, and the docs record each training run, including the ones that failed.
+
+## Branches
+
+| branch | what it holds | use it to |
+|---|---|---|
+| `main` | the rebuilt game, the RL environment, training and docs | read or run the project |
+| `rl-env` | the same, plus any newer work not yet moved to `main` | see the latest |
+| `game-only` | the rebuilt game before any RL code | learn how the game works |
+| `legacy-dqn` | the first RL attempt (DQN and PPO), which failed | compare old and new |
+| `master` | the initial commit, a one-line README | nothing; kept for history |
+
+Work happens on `rl-env`. `main` moves forward to match it when the owner approves.
+
+## Where the project stands
+
+See [docs/research-log.md](docs/research-log.md) for numbers.
+
+- **Reach one pellet:** solved.
+- **Clear the maze, no ghosts:** solved with sampled actions after adding varied starting positions (entry 6).
+- **Avoid one ghost:** not solved. Corridor drills taught the agent to dodge in the corridors it trained on, but the skill did not carry to new corridors, and it lost the full maze clear (entry 9).
+- **Eat ghosts, four ghosts:** not started.
+
+## Setup
+
+Python 3.11. Run every command from the repo root, because asset paths are relative to it.
 
     pip install -r pacman-v3/requirements.txt
+
+## Play the game
+
     python pacman-v3/pacmanGame.py
 
-Arrow keys move Pac-Man. 3 lives. F3 toggles a debug overlay (off by default).
+Arrow keys move Pac-Man. You have 3 lives. F3 toggles a debug overlay (off by default). While it is on, the number keys switch views and never affect the game:
 
-While the overlay is on, the number keys switch views (they do nothing when it
-is off, and never affect the game):
+- `1` player: true tile, next decision tile, x, y, direction and queued turn
+- `2` ghosts: name, tile, x, y and direction beside each ghost
+- `3` hitboxes: four red dots at the corners of each ghost's 26x24 box
 
-- `1` player: his true tile and next decision tile, plus his true tile, x, y,
-  direction, next decision tile and queued turn as text (on by default)
-- `2` ghosts: a label by each ghost with name, tile, x, y and direction (on)
-- `3` hitboxes: four red dots at the corners of each ghost's 26x24 box (off)
+## Train, evaluate and watch an agent
 
-A legend at the bottom shows the keys and which views are on.
+    python pacman-v3/train.py --stage reach_target --timesteps 300000 --seed 0 --out runs/reach_target_s0
+    python pacman-v3/train.py --load-and-eval runs/reach_target_s0/best.zip --stage reach_target --episodes 50
+    python pacman-v3/watch.py --stage reach_target --model runs/reach_target_s0/best.zip
 
-## How turning works
-Pac-Man moves in pixels (2 px per frame, so he glides), but turns are decided
-on the tile grid. Tiles are 26x24 px, so he lands exactly on a tile centre
-every 13 frames sideways and every 12 vertically.
+Add `--obs grid` to train on the maze as image planes in place of the 60-number summary. In the viewer, SPACE pauses, UP and DOWN change speed, R restarts and ESC quits.
 
-- Pressing an arrow:
-  - the way you are going: clears any queued turn
-  - the opposite way: reverses immediately
-  - a turn (left or right of his direction): always queued, open or not
-    (newest press wins)
-- The queue is persistent: he keeps going straight, and the queued turn is
-  performed at the first junction where it is open. Junctions where it is
-  blocked do not use it up, so you can queue a turn from far away. It may
-  never happen (he can hit a wall first), and there is no timeout, so an old
-  queued turn can fire later at an unexpected junction.
-- A turn pressed up to 6 px (3 frames) after a junction is still accepted
-  (`CORNER_TOLERANCE` in `movement.py`; 0 switches it off).
-- Collision with ghosts is still the per-frame pixel overlap check.
+Trained models and run folders are not in the repo. Load only model files you trained yourself: a model zip can run code when loaded.
+
+Scripted agents give a bar to compare against:
+
+    python pacman-v3/run_baselines.py
+    python pacman-v3/run_drills.py
+
+### Stages
+
+Defined in `pacman-v3/curriculum.py`.
+
+| stage | what the agent faces |
+|---|---|
+| `reach_target` | one pellet, no ghosts |
+| `clear_pellets` | the full maze, no ghosts |
+| `clear_pellets_varied`, `_random_start`, `_thinned` | training variants: random start, fewer pellets, or both |
+| `one_ghost_no_power` (and `_varied`) | one ghost, 3 lives, power pellets off |
+| `corridor_drill` (and `_test`) | a short head-on meeting in one corridor; `_test` uses corridors held out from training |
+| `one_ghost` | one ghost with power pellets |
+| `full_game` | four ghosts |
+
+## How the code is organized
+
+Everything is in `pacman-v3/`. The game logic has no pygame in it, so tests and training run without a window.
+
+| layer | files |
+|---|---|
+| Game logic | `game.py` (one frame of the game), `player.py`, `ghosts.py` (ghost AI), `movement.py` (turning rules), `tiles.py`, `board.py` (the maze), `config.py` (switches for easier versions) |
+| Screen | `pacmanGame.py` (the playable game), `render.py`, `watch.py`, `debug_overlay.py` |
+| RL environment | `pacman_env.py` (Gymnasium environment and rewards), `action_mask.py`, `features.py` (60-number observation), `grid_obs.py` (grid observation) |
+| Training | `train.py`, `cnn_policy.py`, `curriculum.py`, `drills.py` |
+| Measurement | `baselines.py`, `run_baselines.py`, `run_drills.py`, `bench_throughput.py` |
+| Tests | `test_*.py`, with recorded game traces in `golden/` |
+| Art | `assets/` |
+
+The agent chooses a direction when Pac-Man is centred in a tile, not on each frame. Moves into walls are masked out.
+
+## Docs
+
+| file | what it holds |
+|---|---|
+| [docs/rl-plan.md](docs/rl-plan.md) | the staged plan for the RL environment |
+| [docs/research-log.md](docs/research-log.md) | one entry per training effort, with results and comparisons |
+| [docs/decisions.md](docs/decisions.md) | choices the owner made, and why |
+| [docs/agent-workflow.md](docs/agent-workflow.md) | how the AI agents that help build this work together |
+| [CLAUDE.md](CLAUDE.md) | project context for those agents |
+
+## How turning works for a human player
+
+Pac-Man moves in pixels (2 px per frame), but turns happen on the tile grid. Tiles are 26x24 px, so he lands on a tile centre every 13 frames sideways and every 12 vertically.
+
+- Pressing the way he is going clears any queued turn.
+- Pressing the opposite way reverses him at once.
+- Pressing a left or right turn queues it. The newest press wins. He takes it at the first junction where it is open, with no timeout.
+- A turn pressed up to 6 px after a junction still counts (`CORNER_TOLERANCE` in `movement.py`).
 
 ## Tests
-Run from the repo root; no extra packages needed.
 
-    python pacman-v3/test_tiles.py
-    python pacman-v3/test_movement.py
-    python pacman-v3/test_debug_overlay.py
-    python pacman-v3/test_game_play.py
+Plain `unittest`. Run one file, or all of them in PowerShell:
 
-`test_game_play.py` plays the real `pacmanGame.py` headless with scripted key
-presses (no window).
-
-## Files
-- `pacman-v3/pacmanGame.py` — the whole game: a single procedural script
-  (module-level state, a `Ghost` class, one big `while run:` loop).
-- `pacman-v3/tiles.py` / `movement.py` — tile helpers and the turning rules
-  (pure functions, unit-tested).
-- `pacman-v3/board.py` — the maze as a 31x28 grid of tile codes
-  (0 empty, 1/2 horizontal/vertical wall, 3-6 curves, 7 pellet,
-  8 power pellet, 9 ghost gate, '-' void). `noPellets` is a variant that
-  was used by the RL environment and is unused by the game.
-- `pacman-v3/assets/` — sprites.
-
-The original (failed) RL work is on the `legacy-dqn` branch.
+    python pacman-v3/test_game.py
+    Get-ChildItem pacman-v3/test_*.py | ForEach-Object { python $_.FullName }
