@@ -4,6 +4,9 @@ This branch contains only the Pac-Man game. All reinforcement-learning
 code was removed so the game can be understood and rebuilt step by step
 (see the commit history: each commit explains what changed and why).
 
+This is an older milestone and is no longer developed. For the newest code, see
+[`main`](https://github.com/craigmc7/pacmanRL/tree/main), whose README explains each branch.
+
 ## Run
 From the repo root (asset paths are relative to it):
 
@@ -63,4 +66,5 @@ presses (no window).
   was used by the RL environment and is unused by the game.
 - `pacman-v3/assets/` — sprites.
 
-The original RL work is still on `main`.
+The first RL attempt is on the `legacy-dqn` branch. The rebuilt game with the
+current RL work is on `main`.
